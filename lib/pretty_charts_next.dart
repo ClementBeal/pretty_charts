@@ -1,0 +1,11 @@
+/// The new API, under construction. It will replace `pretty_charts.dart` once
+/// the charts are migrated.
+library;
+
+export 'src/core/cartesian.dart';
+export 'src/core/cartesian_axis.dart';
+export 'src/core/chart.dart';
+export 'src/core/core.dart';
+export 'src/core/line_layer.dart';
+export 'src/core/linear_scale.dart';
+export 'src/core/scatter_layer.dart';

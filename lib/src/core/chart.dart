@@ -2,11 +2,30 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'core.dart';
+import 'marks_transition.dart';
+
+/// How the chart animates when its layers change.
+final class ChartTransition {
+  const ChartTransition({
+    this.duration = const Duration(milliseconds: 400),
+    this.curve = Curves.easeInOut,
+  });
+
+  final Duration duration;
+  final Curve curve;
+
+  /// Changes are shown immediately.
+  static const none = ChartTransition(duration: Duration.zero);
+}
 
 /// Draws [layers] in [coord], filling the space given by its parent.
+///
+/// When the layers change, the marks move from their old place to the new one
+/// following [transition].
 ///
 /// ```dart
 /// Chart(
@@ -15,12 +34,13 @@ import 'core.dart';
 ///   layers: [LineLayer(...), ScatterLayer(...)],
 /// )
 /// ```
-class Chart extends LeafRenderObjectWidget {
+class Chart extends StatefulWidget {
   const Chart({
     super.key,
     required this.coord,
     this.axes = const [],
     required this.layers,
+    this.transition = const ChartTransition(),
   });
 
   final Coord coord;
@@ -31,15 +51,74 @@ class Chart extends LeafRenderObjectWidget {
   /// Drawn in order: the last one is on top.
   final List<ChartLayer> layers;
 
+  final ChartTransition transition;
+
   @override
-  RenderChart createRenderObject(BuildContext context) =>
-      RenderChart(coord: coord, axes: axes, layers: layers);
+  State<Chart> createState() => _ChartState();
+}
+
+/// Only owns the animation clock, which a render object cannot create. The
+/// animation itself is driven by [RenderChart], without rebuilding widgets.
+class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
+  late final _animation = AnimationController(
+    vsync: this,
+    duration: widget.transition.duration,
+    // Nothing to animate on the first frame.
+    value: 1,
+  );
+
+  @override
+  void didUpdateWidget(Chart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _animation.duration = widget.transition.duration;
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _ChartRenderObjectWidget(
+        coord: widget.coord,
+        axes: widget.axes,
+        layers: widget.layers,
+        animation: _animation,
+        curve: widget.transition.curve,
+      );
+}
+
+class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
+  const _ChartRenderObjectWidget({
+    required this.coord,
+    required this.axes,
+    required this.layers,
+    required this.animation,
+    required this.curve,
+  });
+
+  final Coord coord;
+  final List<ChartAxis> axes;
+  final List<ChartLayer> layers;
+  final AnimationController animation;
+  final Curve curve;
+
+  @override
+  RenderChart createRenderObject(BuildContext context) => RenderChart(
+        coord: coord,
+        axes: axes,
+        layers: layers,
+        animation: animation,
+        curve: curve,
+      );
 
   @override
   void updateRenderObject(BuildContext context, RenderChart renderObject) {
     renderObject
       ..coord = coord
       ..axes = axes
+      ..curve = curve
       ..layers = layers;
   }
 }
@@ -49,15 +128,26 @@ class Chart extends LeafRenderObjectWidget {
 /// Marks are rebuilt only when the layers change, not on every paint. The plot
 /// area is computed during layout: the chart's size minus the room the axes
 /// need.
+///
+/// When the layers change, a [MarksTransition] goes from the marks currently
+/// on screen to the new ones, and each tick of [animation] repaints the
+/// interpolated marks.
 class RenderChart extends RenderBox {
   RenderChart({
     required Coord coord,
     required List<ChartAxis> axes,
     required List<ChartLayer> layers,
+    required AnimationController animation,
+    required Curve curve,
   })  : _coord = coord,
         _axes = axes,
         _layers = layers,
-        _marks = _buildMarks(layers);
+        _animation = animation,
+        _curve = curve {
+    final marks = _buildMarks(layers);
+    _transition = MarksTransition.none(marks);
+    _marksOnScreen = marks;
+  }
 
   Coord _coord;
   set coord(Coord value) {
@@ -74,12 +164,27 @@ class RenderChart extends RenderBox {
     markNeedsLayout();
   }
 
+  final AnimationController _animation;
+
+  Curve _curve;
+  set curve(Curve value) {
+    if (value == _curve) return;
+    _curve = value;
+    markNeedsPaint();
+  }
+
   List<ChartLayer> _layers;
-  List<Mark> _marks;
+  late MarksTransition _transition;
+
+  /// The marks of the last paint. A new transition starts from them, so that
+  /// interrupting a transition does not make the marks jump.
+  late List<Mark> _marksOnScreen;
+
   set layers(List<ChartLayer> value) {
     if (listEquals(value, _layers)) return;
     _layers = value;
-    _marks = _buildMarks(value);
+    _transition = MarksTransition(_marksOnScreen, _buildMarks(value));
+    _animation.forward(from: 0);
     markNeedsPaint();
   }
 
@@ -96,6 +201,18 @@ class RenderChart extends RenderBox {
       'Chart needs a bounded size: wrap it in a SizedBox, an Expanded…',
     );
     return constraints.biggest;
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _animation.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _animation.removeListener(markNeedsPaint);
+    super.detach();
   }
 
   /// Where the layers are drawn, relative to the chart's top left corner.
@@ -125,9 +242,11 @@ class RenderChart extends RenderBox {
     // The chart is too small to leave any room for the plot.
     if (plotArea.isEmpty) return;
 
+    _marksOnScreen = _transition.at(_curve.transform(_animation.value));
+
     canvas.save();
     canvas.clipRect(plotArea);
-    for (final mark in _marks) {
+    for (final mark in _marksOnScreen) {
       switch (mark) {
         case PathMark():
           _paintPath(canvas, mark, plotArea);

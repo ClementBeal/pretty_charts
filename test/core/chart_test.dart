@@ -105,4 +105,68 @@ void main() {
         }),
     );
   });
+
+  group('transition', () {
+    Widget scatterAt(double y) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 100,
+              height: 100,
+              child: Chart(
+                coord: const Cartesian(
+                  x: LinearScale(0, 10),
+                  y: LinearScale(0, 10),
+                ),
+                transition: const ChartTransition(
+                  duration: Duration(milliseconds: 400),
+                  curve: Curves.linear,
+                ),
+                layers: [
+                  ScatterLayer(key: 'point', x: const [5], y: [y], color: red),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    /// Screen y of the single point the chart paints.
+    PaintPattern paintsPointAtScreenY(double screenY) => paints
+      ..something((method, arguments) {
+        if (method != #drawRawPoints) return false;
+        expect((arguments[1] as Float32List)[1], closeTo(screenY, 0.01));
+        return true;
+      });
+
+    testWidgets('moves the marks progressively to their new place',
+        (tester) async {
+      // y = 0 is the bottom of the chart (screen y 100), y = 10 the top
+      // (screen y 0).
+      await tester.pumpWidget(scatterAt(0));
+      expect(find.byType(Chart), paintsPointAtScreenY(100));
+
+      await tester.pumpWidget(scatterAt(10));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(Chart), paintsPointAtScreenY(75));
+
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(Chart), paintsPointAtScreenY(50));
+
+      await tester.pumpAndSettle();
+      expect(find.byType(Chart), paintsPointAtScreenY(0));
+    });
+
+    testWidgets('starts an interrupting transition from where the marks are',
+        (tester) async {
+      await tester.pumpWidget(scatterAt(0));
+      await tester.pumpWidget(scatterAt(10));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(Chart), paintsPointAtScreenY(50));
+
+      // Going back to y = 0 from the middle, not from the top.
+      await tester.pumpWidget(scatterAt(0));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(Chart), paintsPointAtScreenY(75));
+    });
+  });
 }

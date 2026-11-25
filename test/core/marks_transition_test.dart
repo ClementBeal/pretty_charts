@@ -1,0 +1,114 @@
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pretty_charts/src/core/core.dart';
+import 'package:pretty_charts/src/core/marks_transition.dart';
+
+void main() {
+  const black = Color(0xFF000000);
+  const white = Color(0xFFFFFFFF);
+
+  PointsMark points(Object key, List<double> positions,
+          {Color color = black, double radius = 4}) =>
+      PointsMark(
+        key: key,
+        positions: Float64List.fromList(positions),
+        color: color,
+        radius: radius,
+      );
+
+  group('lerpMark', () {
+    test('moves points halfway at progress 0.5', () {
+      final from = points('a', [0, 0, 10, 10], color: black, radius: 2);
+      final to = points('a', [10, 20, 30, 40], color: white, radius: 6);
+
+      final halfway = lerpMark(from, to, 0.5) as PointsMark;
+
+      expect(halfway.positions, [5, 10, 20, 25]);
+      expect(halfway.color, Color.lerp(black, white, 0.5));
+      expect(halfway.radius, 4);
+    });
+
+    test('moves a line halfway at progress 0.5', () {
+      final from = PathMark(
+        key: 'a',
+        points: Float64List.fromList([0, 0, 10, 0]),
+        color: black,
+        strokeWidth: 1,
+      );
+      final to = PathMark(
+        key: 'a',
+        points: Float64List.fromList([0, 10, 10, 10]),
+        color: black,
+        strokeWidth: 3,
+      );
+
+      final halfway = lerpMark(from, to, 0.5) as PathMark;
+
+      expect(halfway.points, [0, 5, 10, 5]);
+      expect(halfway.strokeWidth, 2);
+    });
+
+    test('jumps to the new mark when the number of points differs', () {
+      final from = points('a', [0, 0]);
+      final to = points('a', [10, 10, 20, 20]);
+
+      expect(lerpMark(from, to, 0.5), same(to));
+    });
+
+    test('jumps to the new mark when the types differ', () {
+      final from = points('a', [0, 0, 10, 10]);
+      final to = PathMark(
+        key: 'a',
+        points: Float64List.fromList([0, 0, 10, 10]),
+        color: black,
+      );
+
+      expect(lerpMark(from, to, 0.5), same(to));
+    });
+  });
+
+  group('MarksTransition', () {
+    test('interpolates the old and new marks that share a key', () {
+      final transition = MarksTransition(
+        [
+          points('b', [0, 0]),
+          points('a', [100, 100]),
+        ],
+        [
+          points('a', [200, 200]),
+          points('b', [10, 10]),
+        ],
+      );
+
+      final halfway = transition.at(0.5).cast<PointsMark>();
+
+      expect(halfway[0].positions, [150, 150]);
+      expect(halfway[1].positions, [5, 5]);
+    });
+
+    test('shows a new mark directly and drops a removed one', () {
+      final added = points('added', [1, 1]);
+      final transition = MarksTransition(
+        [
+          points('removed', [0, 0])
+        ],
+        [added],
+      );
+
+      expect(transition.at(0.5), [same(added)]);
+    });
+
+    test('returns the new marks themselves once finished', () {
+      final to = [
+        points('a', [1, 1]),
+      ];
+      final transition = MarksTransition([
+        points('a', [0, 0]),
+      ], to);
+
+      expect(transition.at(1), same(to));
+    });
+  });
+}

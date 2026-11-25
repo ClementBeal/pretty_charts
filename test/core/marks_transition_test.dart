@@ -111,4 +111,77 @@ void main() {
       expect(transition.at(1), same(to));
     });
   });
+
+  group('lines with different numbers of points', () {
+    PathMark line(List<double> points) => PathMark(
+          key: 'line',
+          points: Float64List.fromList(points),
+          color: black,
+        );
+
+    test('start from the old line, extra points spread on its segments', () {
+      final transition = MarksTransition(
+        [
+          line([0, 0, 10, 10])
+        ],
+        [
+          line([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+        ],
+      );
+
+      final start = transition.at(0).single as PathMark;
+
+      expect(start.points, [0, 0, 2.5, 2.5, 5, 5, 7.5, 7.5, 10, 10]);
+    });
+
+    test('end exactly on the new line', () {
+      final to = line([0, 0, 10, 10]);
+      final transition = MarksTransition(
+        [
+          line([0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+        ],
+        [to],
+      );
+
+      expect(transition.at(1).single, same(to));
+    });
+
+    test('move halfway at progress 0.5', () {
+      final transition = MarksTransition(
+        [
+          line([0, 0, 10, 0])
+        ],
+        [
+          line([0, 10, 5, 10, 10, 10])
+        ],
+      );
+
+      final halfway = transition.at(0.5).single as PathMark;
+
+      expect(halfway.points, [0, 5, 5, 5, 10, 5]);
+    });
+  });
+
+  group('densify', () {
+    test('keeps every original point', () {
+      final densified = densify(
+        Float64List.fromList([0, 0, 10, 0, 10, 10]),
+        6,
+      );
+
+      // 2 segments, 3 extra points: 2 on the first one, 1 on the second.
+      expect(densified, [
+        0, 0, //
+        closeTo(10 / 3, 1e-9), 0, //
+        closeTo(20 / 3, 1e-9), 0, //
+        10, 0, //
+        10, 5, //
+        10, 10,
+      ]);
+    });
+
+    test('repeats a single point', () {
+      expect(densify(Float64List.fromList([3, 4]), 3), [3, 4, 3, 4, 3, 4]);
+    });
+  });
 }

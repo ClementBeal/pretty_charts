@@ -19,6 +19,45 @@ final class LinearScale implements Scale {
   @override
   double denormalize(double position) => min + position * (max - min);
 
+  /// Interpolates both ends of the domain. Returns null when one scale is
+  /// reversed and not the other: halfway, the domain would be empty.
+  @override
+  LinearScale? lerpTo(Scale other, double progress) {
+    if (other is! LinearScale) return null;
+    if ((max > min) != (other.max > other.min)) return null;
+    return LinearScale(
+      min + (other.min - min) * progress,
+      max + (other.max - max) * progress,
+    );
+  }
+
+  /// Both ends get [factor] times closer to the focal value.
+  @override
+  LinearScale zoomed(double focalPosition, double factor) {
+    final focalValue = denormalize(focalPosition);
+    return LinearScale(
+      focalValue + (min - focalValue) / factor,
+      focalValue + (max - focalValue) / factor,
+    );
+  }
+
+  /// For the content to move forward, the domain moves backward.
+  @override
+  LinearScale panned(double distance) {
+    final shift = distance * (max - min);
+    return LinearScale(min - shift, max - shift);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is LinearScale && other.min == min && other.max == max;
+
+  @override
+  int get hashCode => Object.hash(min, max);
+
+  @override
+  String toString() => 'LinearScale($min, $max)';
+
   /// Ticks are spaced by 1, 2 or 5 times a power of ten, whichever gives the
   /// count closest to [count].
   @override

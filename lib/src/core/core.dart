@@ -15,6 +15,18 @@ abstract interface class Scale {
   /// Example: with a domain of 0..10 and a count of 5, returns
   /// `[0, 2, 4, 6, 8, 10]`.
   List<double> ticks(int count);
+
+  /// The scale between this one (progress 0) and [other] (progress 1), or
+  /// null when they cannot be interpolated: the change is then immediate.
+  Scale? lerpTo(Scale other, double progress);
+
+  /// This scale zoomed by [factor] (above 1 zooms in) around
+  /// [focalPosition], a position between 0 and 1 that stays in place.
+  Scale zoomed(double focalPosition, double factor);
+
+  /// This scale moved so that the content moves by [distance], a fraction of
+  /// the visible range (0.1 moves the content by a tenth of the axis).
+  Scale panned(double distance);
 }
 
 /// A coordinate system: owns its scales and converts a data point into a pixel
@@ -31,6 +43,18 @@ abstract interface class Coord {
   /// the coordinate system, in their declaration order: x and y for
   /// `Cartesian`, angle and radius for `Polar`.
   Offset project(double firstAxisValue, double secondAxisValue, Rect plotArea);
+
+  /// The coord between this one (progress 0) and [other] (progress 1), or
+  /// null when they cannot be interpolated (two different kinds of coord):
+  /// the change is then immediate.
+  Coord? lerpTo(Coord other, double progress);
+
+  /// This coord zoomed by [factor] (above 1 zooms in) around [focalPoint], a
+  /// pixel of [plotArea] that stays in place.
+  Coord zoomed(Offset focalPoint, double factor, Rect plotArea);
+
+  /// This coord moved so that the content follows a drag of [delta] pixels.
+  Coord panned(Offset delta, Rect plotArea);
 }
 
 /// Something to draw, described as data. A mark does not draw itself: the

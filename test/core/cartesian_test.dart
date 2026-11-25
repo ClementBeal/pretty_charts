@@ -22,4 +22,42 @@ void main() {
   test('puts the middle of the domain at the center of the plot area', () {
     expect(coord.project(1995, 75, plotArea), plotArea.center);
   });
+
+  test('zoomed keeps the data point under the focal point in place', () {
+    const focalPoint = Offset(75, 245);
+    const dataPointUnderFocal = (1992.5, 67.5);
+    expect(
+      coord.project(dataPointUnderFocal.$1, dataPointUnderFocal.$2, plotArea),
+      focalPoint,
+    );
+
+    final zoomed = coord.zoomed(focalPoint, 3, plotArea);
+
+    expect(
+      zoomed.project(dataPointUnderFocal.$1, dataPointUnderFocal.$2, plotArea),
+      offsetMoreOrLessEquals(focalPoint),
+    );
+  });
+
+  test('panned moves every data point by the drag', () {
+    const drag = Offset(10, -30);
+    final panned = coord.panned(drag, plotArea);
+
+    expect(
+      panned.project(1995, 75, plotArea),
+      offsetMoreOrLessEquals(coord.project(1995, 75, plotArea) + drag),
+    );
+  });
+
+  test('lerpTo interpolates the scales', () {
+    const other = Cartesian(
+      x: LinearScale(2000, 2010),
+      y: LinearScale(60, 90),
+    );
+
+    expect(
+      coord.lerpTo(other, 0.5),
+      const Cartesian(x: LinearScale(1995, 2005), y: LinearScale(60, 90)),
+    );
+  });
 }

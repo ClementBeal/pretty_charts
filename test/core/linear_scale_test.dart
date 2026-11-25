@@ -52,4 +52,46 @@ void main() {
       expect(const LinearScale(10, 0).ticks(5), [0, 2, 4, 6, 8, 10]);
     });
   });
+
+  test('two scales with the same domain are equal', () {
+    expect(LinearScale(0, double.parse('10')), const LinearScale(0, 10));
+    expect(const LinearScale(0, 10), isNot(const LinearScale(0, 20)));
+  });
+
+  group('lerpTo', () {
+    test('interpolates both ends of the domain', () {
+      expect(
+        const LinearScale(0, 10).lerpTo(const LinearScale(10, 30), 0.5),
+        const LinearScale(5, 20),
+      );
+    });
+
+    test('refuses to flip the direction: halfway, the domain is empty', () {
+      expect(
+        const LinearScale(0, 10).lerpTo(const LinearScale(10, 0), 0.5),
+        isNull,
+      );
+    });
+  });
+
+  group('zoomed', () {
+    test('keeps the focal value in place', () {
+      const scale = LinearScale(0, 10);
+      final zoomed = scale.zoomed(0.25, 2);
+
+      expect(zoomed, const LinearScale(1.25, 6.25));
+      expect(zoomed.normalize(2.5), 0.25);
+    });
+
+    test('zooms out below 1', () {
+      expect(
+        const LinearScale(0, 10).zoomed(0.5, 0.5),
+        const LinearScale(-5, 15),
+      );
+    });
+  });
+
+  test('panned moves the domain backward for the content to move forward', () {
+    expect(const LinearScale(0, 10).panned(0.1), const LinearScale(-1, 9));
+  });
 }

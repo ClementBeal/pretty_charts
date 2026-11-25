@@ -156,6 +156,44 @@ void main() {
       expect(find.byType(Chart), paintsPointAtScreenY(0));
     });
 
+    testWidgets('animates a change of axis range', (tester) async {
+      Widget pointAtYTenWithYUpTo(double yMax) => Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: 100,
+                height: 100,
+                child: Chart(
+                  coord: Cartesian(
+                    x: const LinearScale(0, 10),
+                    y: LinearScale(0, yMax),
+                  ),
+                  transition: const ChartTransition(
+                    duration: Duration(milliseconds: 400),
+                    curve: Curves.linear,
+                  ),
+                  layers: const [
+                    ScatterLayer(key: 'point', x: [5], y: [10], color: red),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+      // y = 10 is at the top with y up to 10.
+      await tester.pumpWidget(pointAtYTenWithYUpTo(10));
+      expect(find.byType(Chart), paintsPointAtScreenY(0));
+
+      // Halfway, the y axis goes up to 15: y = 10 is at two thirds.
+      await tester.pumpWidget(pointAtYTenWithYUpTo(20));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(Chart), paintsPointAtScreenY(100 - 100 * 10 / 15));
+
+      // With y up to 20, y = 10 is in the middle.
+      await tester.pumpAndSettle();
+      expect(find.byType(Chart), paintsPointAtScreenY(50));
+    });
+
     testWidgets('starts an interrupting transition from where the marks are',
         (tester) async {
       await tester.pumpWidget(scatterAt(0));

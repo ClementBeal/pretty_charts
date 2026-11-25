@@ -88,16 +88,53 @@ void main() {
       expect(halfway[1].positions, [5, 5]);
     });
 
-    test('shows a new mark directly and drops a removed one', () {
-      final added = points('added', [1, 1]);
+    test('fades a removed mark out, under the others', () {
       final transition = MarksTransition(
         [
           points('removed', [0, 0])
         ],
-        [added],
+        [
+          points('added', [1, 1])
+        ],
       );
 
-      expect(transition.at(0.5), [same(added)]);
+      final halfway = transition.at(0.5).cast<PointsMark>();
+
+      expect(halfway.map((mark) => mark.key), ['removed', 'added']);
+      expect(halfway[0].color.a, closeTo(0.5, 0.01));
+    });
+
+    test('fades a new mark in', () {
+      final transition = MarksTransition(
+        [],
+        [
+          points('added', [1, 1])
+        ],
+      );
+
+      final start = transition.at(0).single as PointsMark;
+      final halfway = transition.at(0.5).single as PointsMark;
+
+      expect(start.color.a, 0);
+      expect(halfway.color.a, closeTo(0.5, 0.01));
+      expect(halfway.positions, [1, 1]);
+    });
+
+    test('cross-fades points whose number changed', () {
+      final transition = MarksTransition(
+        [
+          points('samples', [0, 0])
+        ],
+        [
+          points('samples', [1, 1, 2, 2])
+        ],
+      );
+
+      final halfway = transition.at(0.25).cast<PointsMark>();
+
+      expect(halfway.map((mark) => mark.positions.length), [2, 4]);
+      expect(halfway[0].color.a, closeTo(0.75, 0.01));
+      expect(halfway[1].color.a, closeTo(0.25, 0.01));
     });
 
     test('returns the new marks themselves once finished', () {

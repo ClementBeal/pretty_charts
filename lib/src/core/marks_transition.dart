@@ -7,55 +7,81 @@ import 'core.dart';
 /// The move from the marks on screen to new marks.
 ///
 /// Marks are paired by key once, when the transition is created; [at] then
-/// only interpolates numbers.
+/// only interpolates numbers:
+/// - an old and a new mark with the same key move from one to the other. Two
+///   lines with different numbers of points too: the one with fewer points
+///   first gets extra points along its segments;
+/// - when they cannot move into each other (points whose number changed, a
+///   line that became points…), the old one fades out while the new one fades
+///   in;
+/// - a new mark without an old one fades in, an old mark without a new one
+///   fades out.
 final class MarksTransition {
-  /// Old and new marks with the same key are interpolated. A new mark without
-  /// an old one appears directly; an old mark without a new one disappears
-  /// directly.
-  ///
-  /// Two lines with different numbers of points are interpolated too: the one
-  /// with fewer points first gets extra points along its segments.
   MarksTransition(List<Mark> from, List<Mark> to)
       : _to = to,
-        _pairs = _pairByKey(from, to);
+        _steps = _plan(from, to);
 
   /// No transition: [marks] are shown as they are.
   MarksTransition.none(List<Mark> marks)
       : _to = marks,
-        _pairs = [for (final mark in marks) (null, mark)];
+        _steps = [for (final mark in marks) (mark, mark)];
 
   final List<Mark> _to;
 
-  /// Each new mark with the old mark it starts from, if any.
-  final List<(Mark?, Mark)> _pairs;
+  /// Each mark drawn during the transition, as its start and end states.
+  final List<(Mark, Mark)> _steps;
 
-  static List<(Mark?, Mark)> _pairByKey(List<Mark> from, List<Mark> to) {
+  static List<(Mark, Mark)> _plan(List<Mark> from, List<Mark> to) {
+    final keysToKeep = {for (final mark in to) mark.key};
     final fromByKey = {for (final mark in from) mark.key: mark};
-    return [for (final mark in to) _align(fromByKey[mark.key], mark)];
+    return [
+      // Removed marks first, so that they fade out under the others.
+      for (final mark in from)
+        if (!keysToKeep.contains(mark.key)) (mark, _transparent(mark)),
+      for (final mark in to) ..._pair(fromByKey[mark.key], mark),
+    ];
   }
 
-  /// Makes [from] and [to] interpolable when they are not yet.
-  static (Mark?, Mark) _align(Mark? from, Mark to) => switch ((from, to)) {
+  static List<(Mark, Mark)> _pair(Mark? from, Mark to) => switch ((from, to)) {
+        (null, _) => [(_transparent(to), to)],
         (final PathMark start, final PathMark end)
             when start.points.length != end.points.length &&
                 start.points.isNotEmpty &&
                 end.points.isNotEmpty =>
-          _alignLines(start, end),
-        _ => (from, to),
+          [_alignLines(start, end)],
+        (final Mark start, _) when canLerpMarks(start, to) => [(start, to)],
+        (final Mark start, _) => [
+            (start, _transparent(start)),
+            (_transparent(to), to),
+          ],
       };
 
   static (PathMark, PathMark) _alignLines(PathMark start, PathMark end) {
     final pointCount = math.max(start.points.length, end.points.length) ~/ 2;
     return (
-      _withPoints(start, densify(start.points, pointCount)),
-      _withPoints(end, densify(end.points, pointCount)),
+      _copyPath(start, points: densify(start.points, pointCount)),
+      _copyPath(end, points: densify(end.points, pointCount)),
     );
   }
 
-  static PathMark _withPoints(PathMark mark, Float64List points) => PathMark(
+  /// The same mark, fully transparent: where a fade in starts and a fade out
+  /// ends.
+  static Mark _transparent(Mark mark) => switch (mark) {
+        PathMark() => _copyPath(mark, color: mark.color.withValues(alpha: 0)),
+        PointsMark() => PointsMark(
+            key: mark.key,
+            positions: mark.positions,
+            color: mark.color.withValues(alpha: 0),
+            radius: mark.radius,
+          ),
+      };
+
+  static PathMark _copyPath(PathMark mark,
+          {Float64List? points, Color? color}) =>
+      PathMark(
         key: mark.key,
-        points: points,
-        color: mark.color,
+        points: points ?? mark.points,
+        color: color ?? mark.color,
         strokeWidth: mark.strokeWidth,
       );
 
@@ -63,37 +89,43 @@ final class MarksTransition {
   List<Mark> at(double progress) {
     if (progress >= 1) return _to;
     return [
-      for (final (from, to) in _pairs)
-        from == null ? to : lerpMark(from, to, progress),
+      for (final (start, end) in _steps)
+        identical(start, end) ? end : lerpMark(start, end, progress),
     ];
   }
 }
 
+/// Whether [lerpMark] can move [from] into [to]: same type, same number of
+/// points.
+bool canLerpMarks(Mark from, Mark to) => switch ((from, to)) {
+      (final PointsMark start, final PointsMark end) =>
+        start.positions.length == end.positions.length,
+      (final PathMark start, final PathMark end) =>
+        start.points.length == end.points.length,
+      _ => false,
+    };
+
 /// The mark between [from] (progress 0) and [to] (progress 1).
 ///
-/// Only marks of the same type with the same number of points can be
-/// interpolated. For any other pair, the result is [to]: the change is
-/// immediate.
-Mark lerpMark(Mark from, Mark to, double progress) => switch ((from, to)) {
-      (final PointsMark start, final PointsMark end)
-          when start.positions.length == end.positions.length =>
-        PointsMark(
-          key: end.key,
-          positions: _lerpCoordinates(start.positions, end.positions, progress),
-          color: Color.lerp(start.color, end.color, progress)!,
-          radius: lerpDouble(start.radius, end.radius, progress)!,
-        ),
-      (final PathMark start, final PathMark end)
-          when start.points.length == end.points.length =>
-        PathMark(
-          key: end.key,
-          points: _lerpCoordinates(start.points, end.points, progress),
-          color: Color.lerp(start.color, end.color, progress)!,
-          strokeWidth:
-              lerpDouble(start.strokeWidth, end.strokeWidth, progress)!,
-        ),
-      _ => to,
-    };
+/// When [canLerpMarks] is false, the result is [to]: the change is immediate.
+Mark lerpMark(Mark from, Mark to, double progress) {
+  if (!canLerpMarks(from, to)) return to;
+  return switch ((from, to)) {
+    (final PointsMark start, final PointsMark end) => PointsMark(
+        key: end.key,
+        positions: _lerpCoordinates(start.positions, end.positions, progress),
+        color: Color.lerp(start.color, end.color, progress)!,
+        radius: lerpDouble(start.radius, end.radius, progress)!,
+      ),
+    (final PathMark start, final PathMark end) => PathMark(
+        key: end.key,
+        points: _lerpCoordinates(start.points, end.points, progress),
+        color: Color.lerp(start.color, end.color, progress)!,
+        strokeWidth: lerpDouble(start.strokeWidth, end.strokeWidth, progress)!,
+      ),
+    _ => to,
+  };
+}
 
 Float64List _lerpCoordinates(
   Float64List start,

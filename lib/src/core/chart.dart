@@ -2,13 +2,15 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'chart_controller.dart';
 import 'core.dart';
 import 'marks_transition.dart';
 
-/// How the chart animates when its layers change.
+/// How the chart animates when its layers or its coord change.
 final class ChartTransition {
   const ChartTransition({
     this.duration = const Duration(milliseconds: 400),
@@ -25,7 +27,11 @@ final class ChartTransition {
 /// Draws [layers] in [coord], filling the space given by its parent.
 ///
 /// When the layers change, the marks move from their old place to the new one
-/// following [transition].
+/// following [transition]. When the coord changes (new axis ranges), the axes
+/// and the marks move together the same way.
+///
+/// With [interactive], the user can drag to pan, pinch or scroll to zoom, and
+/// double-tap to go back to [coord]. The [controller] holds that view.
 ///
 /// ```dart
 /// Chart(
@@ -41,6 +47,8 @@ class Chart extends StatefulWidget {
     this.axes = const [],
     required this.layers,
     this.transition = const ChartTransition(),
+    this.controller,
+    this.interactive = false,
   });
 
   final Coord coord;
@@ -53,12 +61,20 @@ class Chart extends StatefulWidget {
 
   final ChartTransition transition;
 
+  /// Holds the zoom and pan. The chart creates its own when null.
+  final ChartController? controller;
+
+  /// Whether the user can zoom and pan. Off by default, so that a chart in a
+  /// scrolling list does not catch the scroll.
+  final bool interactive;
+
   @override
   State<Chart> createState() => _ChartState();
 }
 
-/// Only owns the animation clock, which a render object cannot create. The
-/// animation itself is driven by [RenderChart], without rebuilding widgets.
+/// Owns the animation clock, which a render object cannot create, and turns
+/// gestures into views for the controller. The animation itself is driven by
+/// [RenderChart], without rebuilding widgets.
 class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
   late final _animation = AnimationController(
     vsync: this,
@@ -67,31 +83,126 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     value: 1,
   );
 
+  final _renderKey = GlobalKey();
+
+  ChartController? _ownController;
+  ChartController get _controller =>
+      widget.controller ?? (_ownController ??= ChartController());
+
+  /// Whether the next coord change is animated: yes for a new coord or a
+  /// reset, no for a gesture, which must follow the fingers.
+  var _animateCoordChange = true;
+
+  /// Scale gestures report the zoom since they started; this is the one of
+  /// the previous update, to zoom by the difference only.
+  var _previousGestureScale = 1.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onViewChanged);
+  }
+
   @override
   void didUpdateWidget(Chart oldWidget) {
     super.didUpdateWidget(oldWidget);
     _animation.duration = widget.transition.duration;
+    _animateCoordChange = true;
+
+    if (widget.controller != oldWidget.controller) {
+      (oldWidget.controller ?? _ownController)?.removeListener(_onViewChanged);
+      if (widget.controller != null) {
+        _ownController?.dispose();
+        _ownController = null;
+      }
+      _controller.addListener(_onViewChanged);
+    }
   }
 
   @override
   void dispose() {
+    _controller.removeListener(_onViewChanged);
+    _ownController?.dispose();
     _animation.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => _ChartRenderObjectWidget(
-        coord: widget.coord,
-        axes: widget.axes,
-        layers: widget.layers,
-        animation: _animation,
-        curve: widget.transition.curve,
+  void _onViewChanged() =>
+      setState(() => _animateCoordChange = _controller.animatesToView);
+
+  RenderChart? get _renderChart =>
+      _renderKey.currentContext?.findRenderObject() as RenderChart?;
+
+  /// Applies a gesture to what is on screen, even in the middle of a
+  /// transition.
+  void _zoomAndPan({
+    required Offset focalPoint,
+    double factor = 1,
+    Offset delta = Offset.zero,
+  }) {
+    final chart = _renderChart;
+    if (chart == null || chart.plotArea.isEmpty) return;
+    final plotArea = chart.plotArea;
+    _controller.jumpTo(
+      chart.coordOnScreen
+          .panned(delta, plotArea)
+          .zoomed(focalPoint, factor, plotArea),
+    );
+  }
+
+  void _onScaleStart(ScaleStartDetails details) => _previousGestureScale = 1;
+
+  void _onScaleUpdate(ScaleUpdateDetails details) {
+    _zoomAndPan(
+      focalPoint: details.localFocalPoint,
+      factor: details.scale / _previousGestureScale,
+      delta: details.focalPointDelta,
+    );
+    _previousGestureScale = details.scale;
+  }
+
+  void _onPointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    // Claim the scroll, so that a scrolling parent does not scroll as well.
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      // Scrolling up zooms in; 200 pixels of scroll zoom by a factor of e.
+      _zoomAndPan(
+        focalPoint: event.localPosition,
+        factor: math.exp(-event.scrollDelta.dy / 200),
       );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chart = _ChartRenderObjectWidget(
+      key: _renderKey,
+      coord: _controller.view ?? widget.coord,
+      animateCoordChange: _animateCoordChange,
+      axes: widget.axes,
+      layers: widget.layers,
+      animation: _animation,
+      curve: widget.transition.curve,
+    );
+    if (!widget.interactive) return chart;
+
+    return Listener(
+      onPointerSignal: _onPointerSignal,
+      child: GestureDetector(
+        onScaleStart: _onScaleStart,
+        onScaleUpdate: _onScaleUpdate,
+        onDoubleTap: _controller.reset,
+        child: chart,
+      ),
+    );
+  }
 }
 
 class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
   const _ChartRenderObjectWidget({
+    super.key,
     required this.coord,
+    required this.animateCoordChange,
     required this.axes,
     required this.layers,
     required this.animation,
@@ -99,6 +210,7 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
   });
 
   final Coord coord;
+  final bool animateCoordChange;
   final List<ChartAxis> axes;
   final List<ChartLayer> layers;
   final AnimationController animation;
@@ -116,7 +228,7 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
   @override
   void updateRenderObject(BuildContext context, RenderChart renderObject) {
     renderObject
-      ..coord = coord
+      ..setCoord(coord, animate: animateCoordChange)
       ..axes = axes
       ..curve = curve
       ..layers = layers;
@@ -129,9 +241,10 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
 /// area is computed during layout: the chart's size minus the room the axes
 /// need.
 ///
-/// When the layers change, a [MarksTransition] goes from the marks currently
-/// on screen to the new ones, and each tick of [animation] repaints the
-/// interpolated marks.
+/// When the layers or the coord change, a transition goes from what is on
+/// screen to the new marks and the new coord, and each tick of the animation
+/// repaints the interpolated state. A transition that interrupts another one
+/// starts from what is on screen, so nothing jumps.
 class RenderChart extends RenderBox {
   RenderChart({
     required Coord coord,
@@ -144,17 +257,36 @@ class RenderChart extends RenderBox {
         _layers = layers,
         _animation = animation,
         _curve = curve {
-    final marks = _buildMarks(layers);
-    _transition = MarksTransition.none(marks);
-    _marksOnScreen = marks;
+    _targetMarks = _buildMarks(layers);
+    _marksTransition = MarksTransition.none(_targetMarks);
+    _marksOnScreen = _targetMarks;
   }
 
+  /// The coord to reach.
   Coord _coord;
-  set coord(Coord value) {
+
+  /// The coord the current transition started from, or null when the coord
+  /// is not animated.
+  Coord? _coordFrom;
+
+  /// Moves to [value], animated or immediately.
+  void setCoord(Coord value, {required bool animate}) {
     if (value == _coord) return;
-    _coord = value;
+    if (animate) {
+      _startTransition(coord: value);
+    } else {
+      _coord = value;
+      _coordFrom = null;
+    }
     // New scales mean new tick labels, which may need more or less room.
     markNeedsLayout();
+  }
+
+  /// The coord at the current point of the transition.
+  Coord get coordOnScreen {
+    final from = _coordFrom;
+    if (from == null) return _coord;
+    return from.lerpTo(_coord, _progress) ?? _coord;
   }
 
   List<ChartAxis> _axes;
@@ -173,19 +305,37 @@ class RenderChart extends RenderBox {
     markNeedsPaint();
   }
 
-  List<ChartLayer> _layers;
-  late MarksTransition _transition;
+  double get _progress => _curve.transform(_animation.value);
 
-  /// The marks of the last paint. A new transition starts from them, so that
-  /// interrupting a transition does not make the marks jump.
+  List<ChartLayer> _layers;
+
+  /// The marks to reach.
+  late List<Mark> _targetMarks;
+  late MarksTransition _marksTransition;
+
+  /// The marks of the last paint.
   late List<Mark> _marksOnScreen;
 
   set layers(List<ChartLayer> value) {
     if (listEquals(value, _layers)) return;
     _layers = value;
-    _transition = MarksTransition(_marksOnScreen, _buildMarks(value));
-    _animation.forward(from: 0);
+    _startTransition(marks: _buildMarks(value));
     markNeedsPaint();
+  }
+
+  /// Animates from what is on screen to [coord] and [marks]; the one that is
+  /// not given keeps its current target.
+  void _startTransition({Coord? coord, List<Mark>? marks}) {
+    final coordOnScreen = this.coordOnScreen;
+    if (coord != null) _coord = coord;
+    _coordFrom = coordOnScreen == _coord ? null : coordOnScreen;
+
+    if (marks != null) _targetMarks = marks;
+    _marksTransition = identical(_marksOnScreen, _targetMarks)
+        ? MarksTransition.none(_targetMarks)
+        : MarksTransition(_marksOnScreen, _targetMarks);
+
+    _animation.forward(from: 0);
   }
 
   static List<Mark> _buildMarks(List<ChartLayer> layers) =>
@@ -203,26 +353,41 @@ class RenderChart extends RenderBox {
     return constraints.biggest;
   }
 
+  /// The whole chart receives pointer events, for zoom and pan.
+  @override
+  bool hitTestSelf(Offset position) => true;
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
-    _animation.addListener(markNeedsPaint);
+    _animation.addListener(_onAnimationTick);
   }
 
   @override
   void detach() {
-    _animation.removeListener(markNeedsPaint);
+    _animation.removeListener(_onAnimationTick);
     super.detach();
   }
 
+  void _onAnimationTick() {
+    // While the coord moves, the tick labels change and so may the margins.
+    if (_coordFrom != null) {
+      markNeedsLayout();
+    } else {
+      markNeedsPaint();
+    }
+  }
+
   /// Where the layers are drawn, relative to the chart's top left corner.
+  Rect get plotArea => _plotArea;
   Rect _plotArea = Rect.zero;
 
   @override
   void performLayout() {
+    final coord = coordOnScreen;
     var margins = EdgeInsets.zero;
     for (final axis in _axes) {
-      final needed = axis.measure(_coord);
+      final needed = axis.measure(coord);
       // Axes share the corners: the bottom axis and the left axis both need
       // room in the bottom left corner, but the same room.
       margins = EdgeInsets.fromLTRB(
@@ -242,34 +407,40 @@ class RenderChart extends RenderBox {
     // The chart is too small to leave any room for the plot.
     if (plotArea.isEmpty) return;
 
-    _marksOnScreen = _transition.at(_curve.transform(_animation.value));
+    final coord = coordOnScreen;
+    _marksOnScreen = _marksTransition.at(_progress);
 
     canvas.save();
     canvas.clipRect(plotArea);
     for (final mark in _marksOnScreen) {
       switch (mark) {
         case PathMark():
-          _paintPath(canvas, mark, plotArea);
+          _paintPath(canvas, mark, coord, plotArea);
         case PointsMark():
-          _paintPoints(canvas, mark, plotArea);
+          _paintPoints(canvas, mark, coord, plotArea);
       }
     }
     canvas.restore();
 
     for (final axis in _axes) {
-      axis.paint(canvas, _coord, plotArea);
+      axis.paint(canvas, coord, plotArea);
     }
   }
 
-  void _paintPath(Canvas canvas, PathMark mark, Rect plotArea) {
+  static void _paintPath(
+    Canvas canvas,
+    PathMark mark,
+    Coord coord,
+    Rect plotArea,
+  ) {
     final points = mark.points;
     // A line needs at least two points.
     if (points.length < 4) return;
 
-    final start = _coord.project(points[0], points[1], plotArea);
+    final start = coord.project(points[0], points[1], plotArea);
     final path = Path()..moveTo(start.dx, start.dy);
     for (var i = 2; i < points.length; i += 2) {
-      final point = _coord.project(points[i], points[i + 1], plotArea);
+      final point = coord.project(points[i], points[i + 1], plotArea);
       path.lineTo(point.dx, point.dy);
     }
 
@@ -283,11 +454,16 @@ class RenderChart extends RenderBox {
     );
   }
 
-  void _paintPoints(Canvas canvas, PointsMark mark, Rect plotArea) {
+  static void _paintPoints(
+    Canvas canvas,
+    PointsMark mark,
+    Coord coord,
+    Rect plotArea,
+  ) {
     final positions = mark.positions;
     final screenPositions = Float32List(positions.length);
     for (var i = 0; i < positions.length; i += 2) {
-      final point = _coord.project(positions[i], positions[i + 1], plotArea);
+      final point = coord.project(positions[i], positions[i + 1], plotArea);
       screenPositions[i] = point.dx;
       screenPositions[i + 1] = point.dy;
     }

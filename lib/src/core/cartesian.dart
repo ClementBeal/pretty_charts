@@ -19,4 +19,38 @@ final class Cartesian implements Coord {
   // Screen y grows downwards, data y grows upwards.
   double yToPixel(double yValue, Rect plotArea) =>
       plotArea.bottom - y.normalize(yValue) * plotArea.height;
+
+  @override
+  Cartesian? lerpTo(Coord other, double progress) {
+    if (other is! Cartesian) return null;
+    final x = this.x.lerpTo(other.x, progress);
+    final y = this.y.lerpTo(other.y, progress);
+    if (x == null || y == null) return null;
+    return Cartesian(x: x, y: y);
+  }
+
+  @override
+  Cartesian zoomed(Offset focalPoint, double factor, Rect plotArea) =>
+      Cartesian(
+        x: x.zoomed((focalPoint.dx - plotArea.left) / plotArea.width, factor),
+        y: y.zoomed(
+            (plotArea.bottom - focalPoint.dy) / plotArea.height, factor),
+      );
+
+  @override
+  Cartesian panned(Offset delta, Rect plotArea) => Cartesian(
+        x: x.panned(delta.dx / plotArea.width),
+        // Dragging down moves the content down, towards smaller y values.
+        y: y.panned(-delta.dy / plotArea.height),
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is Cartesian && other.x == x && other.y == y;
+
+  @override
+  int get hashCode => Object.hash(x, y);
+
+  @override
+  String toString() => 'Cartesian(x: $x, y: $y)';
 }

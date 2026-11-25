@@ -1,0 +1,82 @@
+import 'dart:typed_data';
+import 'dart:ui';
+
+/// Converts a data value into a position between 0 and 1, and back.
+///
+/// Example: with a domain of 1990..2000, `normalize(1995)` returns 0.5.
+abstract interface class Scale {
+  double normalize(double value);
+  double denormalize(double t);
+}
+
+/// A coordinate system: owns its scales and converts a data point into a pixel
+/// of [area].
+///
+/// Each coordinate system has its own axes: `Cartesian(x:, y:)`,
+/// later `Polar(angle:, radius:)`, `Ternary(a:, b:, c:)`…
+///
+/// Marks are never stored in pixels: this is the only place where pixels
+/// appear. Resizing, zooming or switching to another coordinate system only
+/// changes this step, not the marks.
+abstract interface class Coord {
+  Offset project(double a, double b, Rect area);
+}
+
+/// Something to draw, described as data. A mark does not draw itself: the
+/// renderer does.
+sealed class Mark {
+  const Mark({required this.key});
+
+  /// Identity of the mark across updates. Used later by animations: same key
+  /// means same thing, so it moves instead of disappearing and reappearing.
+  final Object key;
+}
+
+/// A line through points.
+final class PathMark extends Mark {
+  const PathMark({
+    required super.key,
+    required this.points,
+    required this.color,
+    this.strokeWidth = 2,
+  });
+
+  /// Data coordinates, interleaved: `x0, y0, x1, y1, …`.
+  final Float64List points;
+
+  final Color color;
+
+  /// In pixels.
+  final double strokeWidth;
+}
+
+/// A set of points.
+final class PointsMark extends Mark {
+  const PointsMark({
+    required super.key,
+    required this.positions,
+    required this.color,
+    this.radius = 4,
+  });
+
+  /// Data coordinates, interleaved: `x0, y0, x1, y1, …`.
+  ///
+  /// One object for all the points, not one per point, so a scatter of 100,000
+  /// points stays a single typed array.
+  final Float64List positions;
+
+  final Color color;
+
+  /// In pixels.
+  final double radius;
+}
+
+/// Turns data into marks. A line chart and a scatter chart are two layers;
+/// writing a new kind of chart means writing a new layer.
+abstract class ChartLayer {
+  const ChartLayer({required this.key});
+
+  final Object key;
+
+  List<Mark> build();
+}

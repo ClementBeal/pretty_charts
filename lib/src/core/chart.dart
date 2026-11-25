@@ -1,0 +1,136 @@
+import 'dart:ui';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import 'core.dart';
+
+/// Draws [layers] in [coord], filling the space given by its parent.
+///
+/// ```dart
+/// Chart(
+///   coord: Cartesian(x: LinearScale(1990, 2000), y: LinearScale(60, 90)),
+///   layers: [LineLayer(...), ScatterLayer(...)],
+/// )
+/// ```
+class Chart extends LeafRenderObjectWidget {
+  const Chart({super.key, required this.coord, required this.layers});
+
+  final Coord coord;
+
+  /// Drawn in order: the last one is on top.
+  final List<ChartLayer> layers;
+
+  @override
+  RenderChart createRenderObject(BuildContext context) =>
+      RenderChart(coord: coord, layers: layers);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderChart renderObject) {
+    renderObject
+      ..coord = coord
+      ..layers = layers;
+  }
+}
+
+/// Builds the marks of the layers once, then projects and paints them.
+///
+/// Marks are rebuilt only when the layers change, not on every paint.
+class RenderChart extends RenderBox {
+  RenderChart({required Coord coord, required List<ChartLayer> layers})
+      : _coord = coord,
+        _layers = layers,
+        _marks = _buildMarks(layers);
+
+  Coord _coord;
+  set coord(Coord value) {
+    if (value == _coord) return;
+    _coord = value;
+    markNeedsPaint();
+  }
+
+  List<ChartLayer> _layers;
+  List<Mark> _marks;
+  set layers(List<ChartLayer> value) {
+    if (listEquals(value, _layers)) return;
+    _layers = value;
+    _marks = _buildMarks(value);
+    markNeedsPaint();
+  }
+
+  static List<Mark> _buildMarks(List<ChartLayer> layers) =>
+      [for (final layer in layers) ...layer.build()];
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    assert(
+      constraints.hasBoundedWidth && constraints.hasBoundedHeight,
+      'Chart needs a bounded size: wrap it in a SizedBox, an Expanded…',
+    );
+    return constraints.biggest;
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final canvas = context.canvas;
+    final plotArea = offset & size;
+
+    canvas.save();
+    canvas.clipRect(plotArea);
+    for (final mark in _marks) {
+      switch (mark) {
+        case PathMark():
+          _paintPath(canvas, mark, plotArea);
+        case PointsMark():
+          _paintPoints(canvas, mark, plotArea);
+      }
+    }
+    canvas.restore();
+  }
+
+  void _paintPath(Canvas canvas, PathMark mark, Rect plotArea) {
+    final points = mark.points;
+    // A line needs at least two points.
+    if (points.length < 4) return;
+
+    final start = _coord.project(points[0], points[1], plotArea);
+    final path = Path()..moveTo(start.dx, start.dy);
+    for (var i = 2; i < points.length; i += 2) {
+      final point = _coord.project(points[i], points[i + 1], plotArea);
+      path.lineTo(point.dx, point.dy);
+    }
+
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = mark.color
+        ..strokeWidth = mark.strokeWidth
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  void _paintPoints(Canvas canvas, PointsMark mark, Rect plotArea) {
+    final positions = mark.positions;
+    final screenPositions = Float32List(positions.length);
+    for (var i = 0; i < positions.length; i += 2) {
+      final point = _coord.project(positions[i], positions[i + 1], plotArea);
+      screenPositions[i] = point.dx;
+      screenPositions[i + 1] = point.dy;
+    }
+
+    // All the points in a single draw call: a round cap of width 2 × radius
+    // draws each point as a disc.
+    canvas.drawRawPoints(
+      PointMode.points,
+      screenPositions,
+      Paint()
+        ..color = mark.color
+        ..strokeWidth = mark.radius * 2
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+}

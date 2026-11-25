@@ -6,11 +6,11 @@ import 'dart:ui';
 /// Example: with a domain of 1990..2000, `normalize(1995)` returns 0.5.
 abstract interface class Scale {
   double normalize(double value);
-  double denormalize(double t);
+  double denormalize(double position);
 }
 
 /// A coordinate system: owns its scales and converts a data point into a pixel
-/// of [area].
+/// of [plotArea].
 ///
 /// Each coordinate system has its own axes: `Cartesian(x:, y:)`,
 /// later `Polar(angle:, radius:)`, `Ternary(a:, b:, c:)`…
@@ -19,7 +19,10 @@ abstract interface class Scale {
 /// appear. Resizing, zooming or switching to another coordinate system only
 /// changes this step, not the marks.
 abstract interface class Coord {
-  Offset project(double a, double b, Rect area);
+  /// [firstAxisValue] and [secondAxisValue] are data values along the axes of
+  /// the coordinate system, in their declaration order: x and y for
+  /// `Cartesian`, angle and radius for `Polar`.
+  Offset project(double firstAxisValue, double secondAxisValue, Rect plotArea);
 }
 
 /// Something to draw, described as data. A mark does not draw itself: the

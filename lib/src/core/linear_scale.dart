@@ -15,5 +15,5 @@ final class LinearScale implements Scale {
   double normalize(double value) => (value - min) / (max - min);
 
   @override
-  double denormalize(double t) => min + t * (max - min);
+  double denormalize(double position) => min + position * (max - min);
 }

@@ -1,12 +1,20 @@
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/painting.dart' show EdgeInsets;
+
 /// Converts a data value into a position between 0 and 1, and back.
 ///
 /// Example: with a domain of 1990..2000, `normalize(1995)` returns 0.5.
 abstract interface class Scale {
   double normalize(double value);
   double denormalize(double position);
+
+  /// Round values to put ticks on, about [count] of them, in ascending order.
+  ///
+  /// Example: with a domain of 0..10 and a count of 5, returns
+  /// `[0, 2, 4, 6, 8, 10]`.
+  List<double> ticks(int count);
 }
 
 /// A coordinate system: owns its scales and converts a data point into a pixel
@@ -82,4 +90,17 @@ abstract class ChartLayer {
   final Object key;
 
   List<Mark> build();
+}
+
+/// Explains the plot around it: a line, ticks and labels on one side.
+///
+/// Axes are what decide the margins: the chart asks each axis how much room it
+/// needs with [measure], and the plot area is what remains.
+abstract class ChartAxis {
+  const ChartAxis();
+
+  /// Room needed around the plot area, in pixels.
+  EdgeInsets measure(Coord coord);
+
+  void paint(Canvas canvas, Coord coord, Rect plotArea);
 }

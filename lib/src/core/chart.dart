@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -10,35 +11,51 @@ import 'core.dart';
 /// ```dart
 /// Chart(
 ///   coord: Cartesian(x: LinearScale(1990, 2000), y: LinearScale(60, 90)),
+///   axes: [CartesianAxis.bottom(), CartesianAxis.left()],
 ///   layers: [LineLayer(...), ScatterLayer(...)],
 /// )
 /// ```
 class Chart extends LeafRenderObjectWidget {
-  const Chart({super.key, required this.coord, required this.layers});
+  const Chart({
+    super.key,
+    required this.coord,
+    this.axes = const [],
+    required this.layers,
+  });
 
   final Coord coord;
+
+  /// Drawn around the plot area. Without axes, the plot fills the whole chart.
+  final List<ChartAxis> axes;
 
   /// Drawn in order: the last one is on top.
   final List<ChartLayer> layers;
 
   @override
   RenderChart createRenderObject(BuildContext context) =>
-      RenderChart(coord: coord, layers: layers);
+      RenderChart(coord: coord, axes: axes, layers: layers);
 
   @override
   void updateRenderObject(BuildContext context, RenderChart renderObject) {
     renderObject
       ..coord = coord
+      ..axes = axes
       ..layers = layers;
   }
 }
 
 /// Builds the marks of the layers once, then projects and paints them.
 ///
-/// Marks are rebuilt only when the layers change, not on every paint.
+/// Marks are rebuilt only when the layers change, not on every paint. The plot
+/// area is computed during layout: the chart's size minus the room the axes
+/// need.
 class RenderChart extends RenderBox {
-  RenderChart({required Coord coord, required List<ChartLayer> layers})
-      : _coord = coord,
+  RenderChart({
+    required Coord coord,
+    required List<ChartAxis> axes,
+    required List<ChartLayer> layers,
+  })  : _coord = coord,
+        _axes = axes,
         _layers = layers,
         _marks = _buildMarks(layers);
 
@@ -46,7 +63,15 @@ class RenderChart extends RenderBox {
   set coord(Coord value) {
     if (value == _coord) return;
     _coord = value;
-    markNeedsPaint();
+    // New scales mean new tick labels, which may need more or less room.
+    markNeedsLayout();
+  }
+
+  List<ChartAxis> _axes;
+  set axes(List<ChartAxis> value) {
+    if (listEquals(value, _axes)) return;
+    _axes = value;
+    markNeedsLayout();
   }
 
   List<ChartLayer> _layers;
@@ -73,10 +98,32 @@ class RenderChart extends RenderBox {
     return constraints.biggest;
   }
 
+  /// Where the layers are drawn, relative to the chart's top left corner.
+  Rect _plotArea = Rect.zero;
+
+  @override
+  void performLayout() {
+    var margins = EdgeInsets.zero;
+    for (final axis in _axes) {
+      final needed = axis.measure(_coord);
+      // Axes share the corners: the bottom axis and the left axis both need
+      // room in the bottom left corner, but the same room.
+      margins = EdgeInsets.fromLTRB(
+        math.max(margins.left, needed.left),
+        math.max(margins.top, needed.top),
+        math.max(margins.right, needed.right),
+        math.max(margins.bottom, needed.bottom),
+      );
+    }
+    _plotArea = margins.deflateRect(Offset.zero & size);
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     final canvas = context.canvas;
-    final plotArea = offset & size;
+    final plotArea = _plotArea.shift(offset);
+    // The chart is too small to leave any room for the plot.
+    if (plotArea.isEmpty) return;
 
     canvas.save();
     canvas.clipRect(plotArea);
@@ -89,6 +136,10 @@ class RenderChart extends RenderBox {
       }
     }
     canvas.restore();
+
+    for (final axis in _axes) {
+      axis.paint(canvas, _coord, plotArea);
+    }
   }
 
   void _paintPath(Canvas canvas, PathMark mark, Rect plotArea) {

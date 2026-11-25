@@ -25,4 +25,31 @@ void main() {
     expect(reversed.normalize(10), 0);
     expect(reversed.normalize(0), 1);
   });
+
+  group('ticks', () {
+    test('picks round values', () {
+      expect(const LinearScale(0, 10).ticks(5), [0, 2, 4, 6, 8, 10]);
+      expect(
+        const LinearScale(1990, 2000).ticks(5),
+        [1990, 1992, 1994, 1996, 1998, 2000],
+      );
+    });
+
+    test('only returns ticks inside the domain', () {
+      expect(const LinearScale(-1.5, 1.5).ticks(5),
+          [-1.5, -1, -0.5, 0, 0.5, 1, 1.5]);
+      expect(const LinearScale(0.3, 9.7).ticks(5), [2, 4, 6, 8]);
+    });
+
+    test('gives exact decimal values', () {
+      expect(
+        const LinearScale(0, 1).ticks(5),
+        [0, 0.2, 0.4, 0.6, 0.8, 1],
+      );
+    });
+
+    test('are ascending for a reversed domain', () {
+      expect(const LinearScale(10, 0).ticks(5), [0, 2, 4, 6, 8, 10]);
+    });
+  });
 }

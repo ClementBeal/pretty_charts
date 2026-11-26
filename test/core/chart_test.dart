@@ -327,4 +327,86 @@ void main() {
       expect(find.byType(Chart), paintsPointAtScreenY(75));
     });
   });
+
+  testWidgets(
+      'switching scale and data at once morphs from the scale on screen, '
+      'not from nothing', (tester) async {
+    Widget chart(Scale y) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: Chart(
+            coord: Cartesian(x: const LinearScale(0, 10), y: y),
+            // New layer objects, like a screen building them in build().
+            // ignore: prefer_const_literals_to_create_immutables
+            layers: [
+              // ignore: prefer_const_constructors
+              LineLayer(
+                key: 'line',
+                x: const [0, 10],
+                y: const [1, 1000],
+                color: blue,
+              ),
+            ],
+          ),
+        );
+
+    await tester.pumpWidget(chart(const LogScale(1, 1000)));
+    await tester.pumpWidget(chart(const LinearScale(0, 1000)));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final render = tester.renderObject<RenderChart>(
+      find.byType(Chart).first,
+    );
+    // Both scales are on screen, the log one still the most visible: the
+    // axes keep showing it as it morphs.
+    final shown = findCoords<Cartesian>(render.coordOnScreen);
+    expect(
+      shown.map((shown) => shown.coord.y),
+      [const LogScale(1, 1000), const LinearScale(0, 1000)],
+    );
+    expect(shown.first.opacity, greaterThan(0.5));
+  });
+
+  testWidgets(
+      'switching scale after panning morphs the panned view, '
+      'instead of keeping the old scale', (tester) async {
+    final controller = ChartController();
+    addTearDown(controller.dispose);
+    Widget chart(Scale y) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: Chart(
+            controller: controller,
+            interactive: true,
+            coord: Cartesian(x: const LinearScale(0, 10), y: y),
+            layers: const [
+              LineLayer(
+                key: 'line',
+                x: [0, 10],
+                y: [1, 1000],
+                color: blue,
+              ),
+            ],
+          ),
+        );
+
+    await tester.pumpWidget(chart(const LogScale(1, 1000)));
+    await tester.drag(find.byType(Chart).first, const Offset(-200, 0));
+    await tester.pumpAndSettle();
+    final panned = controller.view! as Cartesian;
+    expect(panned.x, isNot(const LinearScale(0, 10)));
+
+    await tester.pumpWidget(chart(const LinearScale(0, 1000)));
+    await tester.pump(const Duration(milliseconds: 100));
+    final render = tester.allRenderObjects.whereType<RenderChart>().single;
+    // Morphing to the new scale.
+    expect(
+      findCoords<Cartesian>(render.coordOnScreen).map((shown) => shown.coord.y),
+      [isA<LogScale>(), const LinearScale(0, 1000)],
+    );
+
+    await tester.pumpAndSettle();
+    // The same stretch of x, the new scale on y.
+    final view = controller.view! as Cartesian;
+    expect(view.x, panned.x);
+    expect(view.y, const LinearScale(0, 1000));
+  });
 }

@@ -3,23 +3,32 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'core.dart';
+import 'mark_morph.dart';
 
-/// The move from the marks on screen to new marks.
+/// The move from the marks on screen to new marks. Nothing fades: every mark
+/// turns into another one, or into nothing.
 ///
-/// Marks are paired by key once, when the transition is created; [at] then
-/// only interpolates numbers:
-/// - an old and a new mark with the same key move from one to the other. Two
-///   lines with different numbers of points too: the one with fewer points
-///   first gets extra points along its segments;
-/// - when they cannot move into each other (points or bars whose number
-///   changed, a line that became points…), the old one fades out while the new one fades
-///   in;
-/// - a new mark without an old one fades in, an old mark without a new one
-///   fades out.
+/// Marks are paired once, when the transition is created; [at] then only
+/// interpolates numbers:
+/// - an old and a new mark with the same key, or from layers with the same
+///   label (the same series, shown another way), turn into each other. Two
+///   lines with different numbers of points move point by point, the one
+///   with fewer points first getting extra points along its segments; a line
+///   and bars, points whose number changed…, through shapes: see
+///   [morphMarks];
+/// - an old mark without a new one is absorbed by a new mark of the same
+///   color, as points of measures by the bars that replace their line; with
+///   none, it shrinks to nothing where it is. A new mark without an old one
+///   comes out of an old mark of the same color, or grows from nothing.
 final class MarksTransition {
-  MarksTransition(List<Mark> from, List<Mark> to)
-      : _to = to,
-        _steps = _plan(from, to);
+  /// [seriesOf] gives the series of a mark from its key: the label of its
+  /// layer.
+  MarksTransition(
+    List<Mark> from,
+    List<Mark> to, {
+    Map<Object, Object?> seriesOf = const {},
+  })  : _to = to,
+        _steps = _plan(from, to, seriesOf);
 
   /// No transition: [marks] are shown as they are.
   MarksTransition.none(List<Mark> marks)
@@ -31,30 +40,88 @@ final class MarksTransition {
   /// Each mark drawn during the transition, as its start and end states.
   final List<(Mark, Mark)> _steps;
 
-  static List<(Mark, Mark)> _plan(List<Mark> from, List<Mark> to) {
-    final keysToKeep = {for (final mark in to) mark.key};
+  static List<(Mark, Mark)> _plan(
+    List<Mark> from,
+    List<Mark> to,
+    Map<Object, Object?> seriesOf,
+  ) {
     final fromByKey = {for (final mark in from) mark.key: mark};
+    final partners = <Mark, Mark>{
+      for (final mark in to)
+        if (fromByKey[mark.key] case final partner?) mark: partner,
+    };
+    // The same series, under another key: temperatures and rainfalls of a
+    // city.
+    for (final mark in to) {
+      if (partners.containsKey(mark)) continue;
+      final series = seriesOf[mark.key];
+      if (series == null) continue;
+      final paired = partners.values.toSet();
+      final partner = from.where(
+        (old) => !paired.contains(old) && seriesOf[old.key] == series,
+      );
+      if (partner.firstOrNull case final partner?) partners[mark] = partner;
+    }
+    final paired = partners.values.toSet();
+
     return [
-      // Removed marks first, so that they fade out under the others.
+      // Removed marks first, so that they go under the others.
       for (final mark in from)
-        if (!keysToKeep.contains(mark.key)) (mark, _transparent(mark)),
-      for (final mark in to) ..._pair(fromByKey[mark.key], mark),
+        if (!paired.contains(mark))
+          switch (_sameColor(mark, to)) {
+            final into? => absorbMark(mark, into),
+            null => collapseMark(mark),
+          },
+      for (final mark in to)
+        switch (partners[mark]) {
+          final partner? => _pair(partner, mark),
+          null => _reversed(switch (_sameColor(mark, from)) {
+              final source? => absorbMark(mark, source),
+              null => collapseMark(mark),
+            }),
+        },
     ];
   }
 
-  static List<(Mark, Mark)> _pair(Mark? from, Mark to) => switch ((from, to)) {
-        (null, _) => [(_transparent(to), to)],
+  static (Mark, Mark) _pair(Mark from, Mark to) => switch ((from, to)) {
         (final PathMark start, final PathMark end)
             when start.points.length != end.points.length &&
                 start.points.isNotEmpty &&
                 end.points.isNotEmpty =>
-          [_alignLines(start, end)],
-        (final Mark start, _) when canLerpMarks(start, to) => [(start, to)],
-        (final Mark start, _) => [
-            (start, _transparent(start)),
-            (_transparent(to), to),
-          ],
+          _alignLines(start, end),
+        _ when canLerpMarks(from, to) => (from, to),
+        _ => morphMarks(from, to),
       };
+
+  static (Mark, Mark) _reversed((Mark, Mark) step) => (step.$2, step.$1);
+
+  /// Among [marks], the one whose color is closest to that of [mark], when
+  /// close enough to be seen as the same series. Transparency does not count:
+  /// measures are often a lighter shade of their line.
+  static Mark? _sameColor(Mark mark, List<Mark> marks) {
+    final color = colorOf(mark);
+    double distance(Mark other) {
+      final otherColor = colorOf(other);
+      return math.sqrt(
+        math.pow(color.r - otherColor.r, 2) +
+            math.pow(color.g - otherColor.g, 2) +
+            math.pow(color.b - otherColor.b, 2),
+      );
+    }
+
+    final closest = marks.fold<Mark?>(
+      null,
+      (closest, other) => closest == null || distance(other) < distance(closest)
+          ? other
+          : closest,
+    );
+    return closest != null && distance(closest) <= _sameColorDistance
+        ? closest
+        : null;
+  }
+
+  /// Out of √3, between black and white.
+  static const _sameColorDistance = 0.1;
 
   static (PathMark, PathMark) _alignLines(PathMark start, PathMark end) {
     final pointCount = math.max(start.points.length, end.points.length) ~/ 2;
@@ -64,29 +131,11 @@ final class MarksTransition {
     );
   }
 
-  /// The same mark, fully transparent: where a fade in starts and a fade out
-  /// ends.
-  static Mark _transparent(Mark mark) => switch (mark) {
-        PathMark() => _copyPath(mark, color: mark.color.withValues(alpha: 0)),
-        PointsMark() => PointsMark(
-            key: mark.key,
-            positions: mark.positions,
-            color: mark.color.withValues(alpha: 0),
-            radius: mark.radius,
-          ),
-        RectsMark() => RectsMark(
-            key: mark.key,
-            corners: mark.corners,
-            color: mark.color.withValues(alpha: 0),
-          ),
-      };
-
-  static PathMark _copyPath(PathMark mark,
-          {Float64List? points, Color? color}) =>
+  static PathMark _copyPath(PathMark mark, {required Float64List points}) =>
       PathMark(
         key: mark.key,
-        points: points ?? mark.points,
-        color: color ?? mark.color,
+        points: points,
+        color: mark.color,
         strokeWidth: mark.strokeWidth,
       );
 
@@ -103,6 +152,12 @@ final class MarksTransition {
 /// Whether [lerpMark] can move [from] into [to]: same type, same number of
 /// points.
 bool canLerpMarks(Mark from, Mark to) => switch ((from, to)) {
+      (final ShapesMark start, final ShapesMark end) =>
+        start.shapes.length == end.shapes.length &&
+            [
+              for (var i = 0; i < start.shapes.length; i++)
+                start.shapes[i].length == end.shapes[i].length,
+            ].every((same) => same),
       (final PointsMark start, final PointsMark end) =>
         start.positions.length == end.positions.length,
       (final RectsMark start, final RectsMark end) =>
@@ -134,6 +189,15 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         key: end.key,
         corners: _lerpCoordinates(start.corners, end.corners, progress),
         color: Color.lerp(start.color, end.color, progress)!,
+      ),
+    (final ShapesMark start, final ShapesMark end) => ShapesMark(
+        key: end.key,
+        shapes: [
+          for (var i = 0; i < end.shapes.length; i++)
+            _lerpCoordinates(start.shapes[i], end.shapes[i], progress),
+        ],
+        color: Color.lerp(start.color, end.color, progress)!,
+        strokeWidth: lerpDouble(start.strokeWidth, end.strokeWidth, progress)!,
       ),
     _ => to,
   };

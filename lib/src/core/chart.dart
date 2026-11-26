@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import 'blended_coord.dart';
+import 'cartesian.dart';
 import 'chart_controller.dart';
 import 'core.dart';
 import 'mark_painting.dart';
@@ -139,6 +140,24 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
       }
       _controller.addListener(_onViewChanged);
     }
+    if (widget.coord != oldWidget.coord) _carryViewOver(oldWidget);
+  }
+
+  /// The app changed the coord while the user was zoomed or panned: the view
+  /// moves to the new coord instead of hiding it, showing the same part of
+  /// the plot. Switching the y axis to a log scale after panning along x
+  /// keeps the same stretch of x, and morphs y.
+  void _carryViewOver(Chart oldWidget) {
+    final view = _controller.view;
+    final chart = _renderChart;
+    if (view == null || chart == null) return;
+    // The view was made from the old coord, fitted to the data on screen.
+    final oldBase = chart.fitToData(oldWidget.coord);
+    final newBase = RenderChart._fitToMarks(
+      widget.coord,
+      RenderChart._buildMarks(widget.layers),
+    );
+    _controller.animateTo(_carriedOver(view, oldBase, newBase));
   }
 
   @override
@@ -461,9 +480,15 @@ class RenderChart extends RenderBox {
     final from = _coordFrom;
     final progress = _progress;
     if (from == null || progress >= 1) return _coord;
+    // Exactly where the transition starts: a transition starting from there
+    // starts from that coord, not from a blend of it.
+    if (progress <= 0) return from;
     return from.lerpTo(_coord, progress) ??
         BlendedCoord(from, _coord, progress);
   }
+
+  /// [coord] with its automatic scales fitted to the data on screen.
+  Coord fitToData(Coord coord) => _fitToMarks(coord, _targetMarks);
 
   /// Fits the automatic scales of [coord] to the data of [marks].
   static Coord _fitToMarks(Coord coord, List<Mark> marks) {
@@ -474,6 +499,9 @@ class RenderChart extends RenderBox {
         PathMark() => mark.points,
         PointsMark() => mark.positions,
         RectsMark() => mark.corners,
+        ShapesMark(:final shapes) => Float64List.fromList([
+            for (final shape in shapes) ...shape,
+          ]),
       };
       for (var i = 0; i < coordinates.length; i += 2) {
         final (first, second) = (coordinates[i], coordinates[i + 1]);
@@ -550,6 +578,8 @@ class RenderChart extends RenderBox {
 
   set layers(List<ChartLayer> value) {
     if (listEquals(value, _layers)) return;
+    // The marks on screen come from the old layers, the new ones from these.
+    _seriesOf = {..._seriesOfLayers(_layers), ..._seriesOfLayers(value)};
     _layers = value;
     final marks = _buildMarks(value);
     // New data may change the automatic scales.
@@ -571,10 +601,18 @@ class RenderChart extends RenderBox {
     if (marks != null) _targetMarks = marks;
     _marksTransition = identical(_marksOnScreen, _targetMarks)
         ? MarksTransition.none(_targetMarks)
-        : MarksTransition(_marksOnScreen, _targetMarks);
+        : MarksTransition(_marksOnScreen, _targetMarks, seriesOf: _seriesOf);
 
     _animation.forward(from: 0);
   }
+
+  /// The series of the marks of the layers, by key: their labels. Marks of
+  /// the same series turn into each other, whatever their keys.
+  Map<Object, Object?> _seriesOf = const {};
+
+  static Map<Object, Object?> _seriesOfLayers(List<ChartLayer> layers) => {
+        for (final layer in layers) layer.key: layer.legendEntry?.label,
+      };
 
   static List<Mark> _buildMarks(List<ChartLayer> layers) =>
       [for (final layer in layers) ...layer.build()];
@@ -651,3 +689,37 @@ class RenderChart extends RenderBox {
     canvas.restore();
   }
 }
+
+/// [view], the user's zoom and pan of [base], moved to [newBase]: the same
+/// part of the plot, each scale of [newBase] zoomed and panned like that of
+/// [base] was. Null when the user's view cannot be kept, as when a Cartesian
+/// becomes a Polar: the chart then shows [newBase].
+Coord? _carriedOver(Coord view, Coord base, Coord newBase) => switch ((
+      view,
+      base,
+      newBase,
+    )) {
+      (final Cartesian view, final Cartesian base, final Cartesian newBase) =>
+        Cartesian(
+          x: _carriedOverScale(view.x, base.x, newBase.x),
+          y: _carriedOverScale(view.y, base.y, newBase.y),
+        ),
+      _ => null,
+    };
+
+Scale _carriedOverScale(Scale view, Scale base, Scale newBase) {
+  // The part of [base] the user is looking at, as positions in it: 0.2 to
+  // 0.6 after zooming on a part of it, 0.5 to 1.5 after panning by half.
+  final start = base.normalize(view.denormalize(0));
+  final end = base.normalize(view.denormalize(1));
+  if (!start.isFinite || !end.isFinite || start == end) return newBase;
+  // An axis the user did not touch.
+  if (start.abs() < _sameView && (end - 1).abs() < _sameView) {
+    return newBase;
+  }
+  // Panned so that position [start] is at 0, then zoomed around it.
+  return newBase.panned(-start).zoomed(0, 1 / (end - start));
+}
+
+/// Far below a pixel, far above the rounding errors of a double.
+const _sameView = 1e-9;

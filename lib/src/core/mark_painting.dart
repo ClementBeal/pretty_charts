@@ -16,6 +16,8 @@ void paintMark(Canvas canvas, Mark mark, Coord coord, Rect plotArea) {
       _paintPoints(canvas, mark, coord, plotArea);
     case RectsMark():
       _paintRects(canvas, mark, coord, plotArea);
+    case ShapesMark():
+      _paintShapes(canvas, mark, coord, plotArea);
   }
 }
 
@@ -43,6 +45,10 @@ ChartHit? hitTestMarks(
             closest = ChartHit(mark: mark, index: i ~/ 2, x: x, y: y);
           }
         }
+      // Only drawn during transitions: the data under the pointer is that
+      // of the marks the transition goes to.
+      case ShapesMark():
+        continue;
       case RectsMark(:final corners):
         for (var i = 0; i < corners.length; i += 4) {
           final path = _rectPath(corners, i, coord, plotArea);
@@ -72,6 +78,8 @@ void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
       canvas
         ..drawCircle(center, _highlightRadius, Paint()..color = _white)
         ..drawCircle(center, _highlightRadius, stroke..color = color);
+    case ShapesMark():
+      return;
     case RectsMark(:final corners, :final color):
       final path = _rectPath(corners, hit.index * 4, coord, plotArea);
       if (path == null) return;
@@ -149,6 +157,44 @@ Path? _rectPath(Float64List corners, int start, Coord coord, Rect plotArea) {
   return path.path..close();
 }
 
+/// All the shapes of [mark] as one filled path and one outline, in two draw
+/// calls: where shapes overlap, as bars splitting apart, they look like one.
+void _paintShapes(Canvas canvas, ShapesMark mark, Coord coord, Rect plotArea) {
+  final fill = _GappedPath(coord, plotArea);
+  final outline = _GappedPath(coord, plotArea);
+  for (final shape in mark.shapes) {
+    if (shape.isEmpty) continue;
+    for (final path in [fill, outline]) {
+      path.moveTo(shape[0], shape[1]);
+      for (var i = 2; i < shape.length; i += 2) {
+        path.segment(shape[i - 2], shape[i - 1], shape[i], shape[i + 1]);
+      }
+      path.segment(
+        shape[shape.length - 2],
+        shape[shape.length - 1],
+        shape[0],
+        shape[1],
+      );
+    }
+    // Not the outline: a closed outline has no ends, and a shape shrunk to a
+    // point would draw nothing instead of a round dot.
+    fill.path.close();
+  }
+
+  canvas.drawPath(fill.path, Paint()..color = mark.color);
+  if (mark.strokeWidth > 0) {
+    canvas.drawPath(
+      outline.path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = mark.color
+        ..strokeWidth = mark.strokeWidth
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+}
+
 void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
   final positions = mark.positions;
   final screenPositions = Float32List(positions.length);
@@ -173,6 +219,37 @@ void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
       ..strokeCap = StrokeCap.round,
   );
 }
+
+/// The line from [from] to [to], two data points, drawn through [coord]: what
+/// axes draw their lines and grids with, so that they bend with the marks
+/// during a morph. Straight in a Cartesian; a spoke, an arc or a whole circle
+/// in a Polar.
+Path projectLine(
+  Coord coord,
+  Rect plotArea,
+  (double, double) from,
+  (double, double) to,
+) {
+  // A whole circle bends more than a segment can follow: it is cut first.
+  final segments = coord.preservesStraightLines ? 1 : _segmentsPerLine;
+  final (fromX, fromY) = from;
+  final (toX, toY) = to;
+  final path = _GappedPath(coord, plotArea)..moveTo(fromX, fromY);
+  var (x, y) = from;
+  for (var segment = 1; segment <= segments; segment++) {
+    final fraction = segment / segments;
+    final (nextX, nextY) = (
+      fromX + (toX - fromX) * fraction,
+      fromY + (toY - fromY) * fraction,
+    );
+    path.segment(x, y, nextX, nextY);
+    (x, y) = (nextX, nextY);
+  }
+  return path.path;
+}
+
+/// 8 × 32 pieces at most: a whole circle looks round at any size.
+const _segmentsPerLine = 8;
 
 /// A path through data points, projected by [coord]. It breaks where a point
 /// cannot be projected, and starts again at the next one that can.

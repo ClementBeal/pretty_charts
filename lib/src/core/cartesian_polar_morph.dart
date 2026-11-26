@@ -73,17 +73,61 @@ final class CartesianPolarMorph implements CoordMorph {
   _Ring _ringIn(Rect plotArea) {
     if (plotArea == _cachedPlotArea) return _cachedRing!;
     _cachedPlotArea = plotArea;
-    return _cachedRing = _Ring.fitted(
-      sweep: progress * 2 * math.pi,
-      // The inner edge, the x axis, is as long as the plot is wide at the
-      // start, and shrinks to nothing: an arc of length (1 - progress) ×
-      // width, in band widths (the height of the plot).
-      innerArcLength: (1 - progress) * plotArea.width / plotArea.height,
-      // Straight up at the start, like the y axis of the Cartesian.
-      startAngle: lerpDouble(-math.pi / 2, polar.startAngle, progress)!,
-      plotArea: plotArea,
-    );
+    return _cachedRing = _smoothlyFitted(plotArea);
   }
+
+  /// The ring sector for [progress], placed and sized like the average of
+  /// the fitted ones a little before and after.
+  ///
+  /// The largest ring sector that fits changes its way of growing as the arc
+  /// passes the right, the bottom or the left of the circle: the chart would
+  /// suddenly speed up or slow down. Averaged over a stretch of progress, it
+  /// changes pace smoothly.
+  _Ring _smoothlyFitted(Rect plotArea) {
+    // Narrower near the ends, which must be exactly the Cartesian and the
+    // Polar.
+    final halfWidth = math.min(
+      _smoothing,
+      math.min(progress, 1 - progress) / 2,
+    );
+    final ring = _fitted(progress, plotArea);
+    if (halfWidth == 0) return ring;
+    // Not the centers: far away at the start, they move too fast to be
+    // averaged. The start of the x axis, in the bottom left corner at first,
+    // moves calmly.
+    var (axisStart, bandWidth, totalWeight) = (Offset.zero, 0.0, 0.0);
+    // A triangle of weights, highest at progress.
+    for (var sample = -_samples; sample <= _samples; sample++) {
+      final weight = (_samples + 1 - sample.abs()).toDouble();
+      final fitted =
+          _fitted(progress + halfWidth * sample / _samples, plotArea);
+      axisStart += fitted.axisStart * weight;
+      bandWidth += fitted.bandWidth * weight;
+      totalWeight += weight;
+    }
+    // The average may stick out of the plot by a few pixels: brought back in
+    // by as little as that.
+    return ring
+        .movedTo(axisStart / totalWeight, bandWidth / totalWeight)
+        .keptIn(plotArea);
+  }
+
+  /// How far before and after [progress] the fitted rings are averaged.
+  static const _smoothing = 0.05;
+
+  /// Fitted rings averaged on each side of [progress].
+  static const _samples = 12;
+
+  _Ring _fitted(double progress, Rect plotArea) => _Ring.fitted(
+        sweep: progress * 2 * math.pi,
+        // The inner edge, the x axis, is as long as the plot is wide at the
+        // start, and shrinks to nothing: an arc of length (1 - progress) ×
+        // width, in band widths (the height of the plot).
+        innerArcLength: (1 - progress) * plotArea.width / plotArea.height,
+        // Straight up at the start, like the y axis of the Cartesian.
+        startAngle: lerpDouble(-math.pi / 2, polar.startAngle, progress)!,
+        plotArea: plotArea,
+      );
 
   @override
   bool get preservesStraightLines => false;
@@ -174,6 +218,21 @@ class _Ring {
   final Offset center;
   final double startAngle;
 
+  /// Where the inner edge starts: the start of the x axis.
+  Offset get axisStart =>
+      center + Offset.fromDirection(startAngle, innerRadius * bandWidth);
+
+  /// The same ring sector, [bandWidth] pixels wide, with the x axis starting
+  /// at [axisStart].
+  _Ring movedTo(Offset axisStart, double bandWidth) => _Ring(
+        center: axisStart -
+            Offset.fromDirection(startAngle, innerRadius * bandWidth),
+        startAngle: startAngle,
+        sweep: sweep,
+        innerRadius: innerRadius,
+        bandWidth: bandWidth,
+      );
+
   /// The angle covered by the x axis, in radians.
   final double sweep;
 
@@ -182,6 +241,39 @@ class _Ring {
 
   /// In pixels.
   final double bandWidth;
+
+  /// This ring sector, shrunk around the center of [plotArea] and moved as
+  /// little as needed to be inside it.
+  _Ring keptIn(Rect plotArea) {
+    final unit = _bounds(innerRadius, innerRadius + 1, startAngle, sweep);
+    final scale = math.min(
+      1.0,
+      math.min(
+        plotArea.width / (unit.width * bandWidth),
+        plotArea.height / (unit.height * bandWidth),
+      ),
+    );
+    final scaledCenter = plotArea.center + (center - plotArea.center) * scale;
+    final bounds = Rect.fromLTRB(
+      scaledCenter.dx + unit.left * bandWidth * scale,
+      scaledCenter.dy + unit.top * bandWidth * scale,
+      scaledCenter.dx + unit.right * bandWidth * scale,
+      scaledCenter.dy + unit.bottom * bandWidth * scale,
+    );
+    final shift = Offset(
+      math.max(0, plotArea.left - bounds.left) -
+          math.max(0, bounds.right - plotArea.right),
+      math.max(0, plotArea.top - bounds.top) -
+          math.max(0, bounds.bottom - plotArea.bottom),
+    );
+    return _Ring(
+      center: scaledCenter + shift,
+      startAngle: startAngle,
+      sweep: sweep,
+      innerRadius: innerRadius,
+      bandWidth: bandWidth * scale,
+    );
+  }
 
   /// The bounding box of a ring sector centered on (0, 0).
   static Rect _bounds(

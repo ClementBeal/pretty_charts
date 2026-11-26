@@ -4,13 +4,16 @@ import 'package:flutter/painting.dart';
 
 import 'axis_labels.dart';
 import 'core.dart';
+import 'mark_painting.dart';
 import 'polar.dart';
 
 /// The grid of a [Polar] plot: a circle for each radius tick, a spoke for each
 /// angle tick, and their labels.
 ///
 /// In another coord it draws nothing and needs no room. While the chart
-/// morphs between a [Polar] and another coord, it fades in or out.
+/// morphs between a [Polar] and another coord, it bends with the marks as
+/// it fades in or out: unrolling into a Cartesian, the circles open into
+/// horizontal lines and the spokes straighten.
 ///
 /// ```dart
 /// Chart(
@@ -40,6 +43,10 @@ final class PolarAxis extends ChartAxis {
   final TickFormat? formatRadiusLabel;
 
   static const _labelGap = 4.0;
+
+  /// A step along a scale, as a fraction of it, to tell which way it goes on
+  /// screen.
+  static const _nudge = 0.01;
 
   @override
   EdgeInsets measure(Coord coord) {
@@ -73,53 +80,66 @@ final class PolarAxis extends ChartAxis {
           Paint()..color = Color.fromRGBO(0, 0, 0, opacity),
         );
       }
-      _paint(canvas, polar, plotArea);
+      _paint(canvas, polar, coord, plotArea);
       if (fading) canvas.restore();
     }
   }
 
-  void _paint(Canvas canvas, Polar polar, Rect plotArea) {
-    final center = plotArea.center;
-    final maxRadius = polar.maxRadius(plotArea);
+  /// Draws the grid of [polar] through [coord], the coord on screen: [polar]
+  /// itself when the chart is still, a morph otherwise. The grid then bends
+  /// with the marks: unrolling into a Cartesian, the circles open into
+  /// horizontal lines and the spokes straighten into vertical ones.
+  void _paint(Canvas canvas, Polar polar, Coord coord, Rect plotArea) {
+    final labelCanvas = LabelCanvas(canvas);
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1
       ..style = PaintingStyle.stroke;
+    final (firstAngle, lastAngle) =
+        (polar.angle.denormalize(0), polar.angle.denormalize(1));
+    final (center, edge) =
+        (polar.radius.denormalize(0), polar.radius.denormalize(1));
 
     final radiusTicks = _radiusTicks(polar);
     final radiusLabels =
         layoutLabels(radiusTicks, polar.radius, formatRadiusLabel);
-    final firstSpoke = Offset.fromDirection(polar.startAngle);
     for (var i = 0; i < radiusTicks.length; i++) {
-      final distance = polar.radiusToPixels(radiusTicks[i], plotArea);
-      canvas.drawCircle(center, distance, gridPaint);
+      final radius = radiusTicks[i];
+      canvas.drawPath(
+        projectLine(coord, plotArea, (firstAngle, radius), (lastAngle, radius)),
+        gridPaint,
+      );
       // Next to the first spoke, just outside the circle.
-      radiusLabels[i].paint(
-        canvas,
-        center +
-            firstSpoke * distance +
-            Offset(_labelGap, -radiusLabels[i].height),
+      final start = coord.project(firstAngle, radius, plotArea);
+      if (!start.isFinite) continue;
+      labelCanvas.paintAt(
+        radiusLabels[i],
+        start + Offset(_labelGap, -radiusLabels[i].height),
       );
     }
 
     final angleTicks = _angleTicks(polar);
     final angleLabels = layoutLabels(angleTicks, polar.angle, formatAngleLabel);
+    final nearEdge = polar.radius.denormalize(1 - _nudge);
     for (var i = 0; i < angleTicks.length; i++) {
-      final direction =
-          Offset.fromDirection(polar.angleToRadians(angleTicks[i]));
-      canvas.drawLine(center, center + direction * maxRadius, gridPaint);
+      final angle = angleTicks[i];
+      canvas.drawPath(
+        projectLine(coord, plotArea, (angle, center), (angle, edge)),
+        gridPaint,
+      );
 
-      // The side of the label closest to the circle touches its anchor: the
-      // bottom of a label at the top, the left side of a label on the right.
-      final label = angleLabels[i];
-      final anchor = center + direction * (maxRadius + _labelGap);
-      label.paint(
-        canvas,
-        anchor +
-            Offset(
-              (direction.dx - 1) * label.width / 2,
-              (direction.dy - 1) * label.height / 2,
-            ),
+      // Beyond the end of the spoke, the side of the label closest to it
+      // touching it: the bottom of a label at the top, the left side of a
+      // label on the right.
+      final end = coord.project(angle, edge, plotArea);
+      if (!end.isFinite) continue;
+      final outward =
+          directionBetween(coord.project(angle, nearEdge, plotArea), end) ??
+              const Offset(0, -1);
+      labelCanvas.paintBeside(
+        angleLabels[i],
+        end + outward * _labelGap,
+        outward,
       );
     }
 

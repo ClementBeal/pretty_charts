@@ -115,8 +115,8 @@ abstract interface class Coord {
 /// A coord on its way from [from] (progress 0) to [to] (progress 1), drawn
 /// during a transition between two coords.
 ///
-/// Axes made for one kind of coord use it to fade in and out: see
-/// [findCoords].
+/// Axes made for one kind of coord draw through it, so that they bend with
+/// the marks, and fade in and out: see [findCoords].
 abstract interface class CoordMorph implements Coord {
   Coord get from;
   Coord get to;
@@ -125,18 +125,30 @@ abstract interface class CoordMorph implements Coord {
 
 /// The [C]s that [coord] shows, each with how visible it is: one, fully, in
 /// a [C]; while morphing, the one fading out and the one fading in, among
-/// those that are [C]s; none in another coord.
+/// those that are [C]s; none in another coord. A morph interrupted by another
+/// one shows the [C]s of both, each once.
 ///
 /// What an axis made for one kind of coord uses to fade in and out:
-/// `findCoords<Cartesian>(coord)` for a Cartesian axis.
+/// `findCoords<Cartesian>(coord)` for a Cartesian axis. It reads its ticks
+/// from the [C] it is given, and draws them through [coord] so that they move
+/// with the data.
 List<({C coord, double opacity})> findCoords<C extends Coord>(Coord coord) {
   if (coord is C) return [(coord: coord, opacity: 1)];
   if (coord is! CoordMorph) return const [];
   final CoordMorph(:from, :to, :progress) = coord;
-  return [
-    if (from is C) (coord: from, opacity: 1 - progress),
-    if (to is C) (coord: to, opacity: progress),
-  ];
+  final found = <({C coord, double opacity})>[];
+  for (final (part, weight) in [(from, 1 - progress), (to, progress)]) {
+    for (final (coord: shown, :opacity) in findCoords<C>(part)) {
+      final same = found.indexWhere((found) => found.coord == shown);
+      if (same == -1) {
+        found.add((coord: shown, opacity: opacity * weight));
+      } else {
+        found[same] =
+            (coord: shown, opacity: found[same].opacity + opacity * weight);
+      }
+    }
+  }
+  return found;
 }
 
 /// Something to draw, described as data. A mark does not draw itself: the
@@ -209,6 +221,43 @@ final class RectsMark extends Mark {
   final Color color;
 }
 
+/// Filled shapes with a round outline: what marks of different kinds morph
+/// through, so that a line can turn into bars, or points into a line.
+///
+/// Any mark can be drawn as shapes. A line is a shape with no area and an
+/// outline as wide as the line; a point, a shape shrunk to that point with an
+/// outline as wide as the point; a bar, a filled shape without outline.
+/// Between two of them, the corners of the shapes move, and the outline
+/// thickens or thins: nothing fades.
+final class ShapesMark extends Mark {
+  const ShapesMark({
+    required super.key,
+    required this.shapes,
+    required this.color,
+    this.strokeWidth = 0,
+  });
+
+  /// Each shape as the data points around it, interleaved: `x0, y0, x1, y1,
+  /// …`. The first half of them goes along its top, from left to right, the
+  /// second half along its bottom, back from right to left.
+  final List<Float64List> shapes;
+
+  final Color color;
+
+  /// The outline, in pixels: none on a bar, the width of a line, the
+  /// diameter of a point.
+  final double strokeWidth;
+}
+
+/// The color [mark] is drawn in.
+Color colorOf(Mark mark) => switch (mark) {
+      PathMark(:final color) ||
+      PointsMark(:final color) ||
+      RectsMark(:final color) ||
+      ShapesMark(:final color) =>
+        color,
+    };
+
 /// A data item under the pointer: a point of a line or of a scatter, or a bar.
 final class ChartHit {
   const ChartHit({
@@ -238,12 +287,7 @@ final class ChartHit {
   /// `LineLayer.from(measures, …)`, the measure.
   final Object? item;
 
-  Color get color => switch (mark) {
-        PathMark(:final color) ||
-        PointsMark(:final color) ||
-        RectsMark(:final color) =>
-          color,
-      };
+  Color get color => colorOf(mark);
 
   @override
   bool operator ==(Object other) =>

@@ -122,6 +122,30 @@ void main() {
       }
     });
 
+    test('rolls up at a steady pace, inside the plot', () {
+      const months = Cartesian(x: LinearScale(0, 12), y: LinearScale(0, 30));
+      const year = Polar(angle: LinearScale(0, 12), radius: LinearScale(0, 30));
+      const area = Rect.fromLTWH(0, 0, 400, 400);
+      const steps = 400;
+      Offset at(int step, double x, double y) =>
+          CartesianPolarMorph(months, year, step / steps).project(x, y, area);
+
+      for (var step = 1; step < steps; step++) {
+        for (final (x, y) in [(0.0, 30.0), (12.0, 30.0), (6.0, 0.0)]) {
+          final pixel = at(step, x, y);
+          expect(area.inflate(1e-6).contains(pixel), isTrue);
+          if (step == 1) continue;
+          // From one step to the next, the speed changes by less than a
+          // pixel: no jolt as the arc passes the right, bottom or left of
+          // the circle. It used to change by 6.
+          final speedChange =
+              (at(step + 1, x, y) - pixel) - (pixel - at(step - 1, x, y));
+          expect(speedChange.distance, lessThan(1),
+              reason: 'at ${step / steps}');
+        }
+      }
+    });
+
     test('an interrupted morph rolls back from where it is', () {
       final halfRolled = CartesianPolarMorph(cartesian, polar, 0.5);
 
@@ -129,6 +153,40 @@ void main() {
         halfRolled.lerpTo(cartesian, 0.5),
         isA<CartesianPolarMorph>().having((m) => m.progress, 'progress', 0.25),
       );
+    });
+
+    test('rolls the x axis up with the marks instead of fading in place', () {
+      final morph = CartesianPolarMorph(cartesian, polar, 0.5);
+      final canvas = TestRecordingCanvas();
+
+      const CartesianAxis.bottom(tickCount: 4).paint(canvas, morph, plotArea);
+
+      // Each tick starts where the morph puts its value on the x axis. On
+      // the shrinking arc, the labels that no longer fit are left out, with
+      // their tick.
+      final tickStarts = [
+        for (final invocation in canvas.invocations)
+          if (invocation.invocation.memberName == #drawLine)
+            invocation.invocation.positionalArguments[0] as Offset,
+      ];
+      expect(tickStarts, isNotEmpty);
+      final tickPixels = [
+        for (var x = 0.0; x <= 4; x++) morph.project(x, 0, plotArea),
+      ];
+      for (final start in tickStarts) {
+        expect(
+          tickPixels.any((pixel) => (pixel - start).distance < 1e-6),
+          isTrue,
+          reason: '$start is not on a tick',
+        );
+      }
+      // Half rolled, the axis line is half a circle: not straight any more.
+      final axisLine = _drawnPaths(canvas).single;
+      final end = morph.project(4, 0, plotArea);
+      final start = morph.project(0, 0, plotArea);
+      final length =
+          axisLine.computeMetrics().fold(0.0, (sum, m) => sum + m.length);
+      expect(length, greaterThan((end - start).distance * 1.2));
     });
 
     test('fades the Cartesian axes out and the Polar axes in', () {
@@ -219,23 +277,58 @@ void main() {
       );
     });
 
-    testWidgets('draws a circle per radius tick and a spoke per angle tick',
-        (tester) async {
-      await tester.pumpWidget(
-        const Directionality(
-          textDirection: TextDirection.ltr,
-          child: Chart(
-            coord: polar,
-            axes: [PolarAxis(angleTickCount: 4, radiusTickCount: 2)],
-            layers: [],
-          ),
-        ),
-      );
+    test('draws a circle per radius tick and a spoke per angle tick', () {
+      final canvas = TestRecordingCanvas();
 
-      // Radius ticks 0, 5, 10: no circle for 0, at the center.
-      expect(find.byType(Chart), paintsExactlyCountTimes(#drawCircle, 2));
-      // Angle ticks 0, 1, 2, 3, 4: 4 is a full turn, on the spoke of 0.
-      expect(find.byType(Chart), paintsExactlyCountTimes(#drawLine, 4));
+      const PolarAxis(angleTickCount: 4, radiusTickCount: 2)
+          .paint(canvas, polar, plotArea);
+
+      // Radius ticks 0, 5, 10: no circle for 0, at the center. Angle ticks
+      // 0, 1, 2, 3, 4: 4 is a full turn, on the spoke of 0.
+      final lines = _drawnPaths(canvas);
+      expect(lines, hasLength(2 + 4));
+      final outerCircle = lines[1].getBounds();
+      expect(outerCircle.center.dx, closeTo(100, 0.01));
+      expect(outerCircle.width, closeTo(100, 0.5));
+    });
+
+    test('unrolls its grid with the chart instead of fading in place', () {
+      const cartesian = Cartesian(
+        x: LinearScale(0, 4),
+        y: LinearScale(0, 10),
+      );
+      final morph = CartesianPolarMorph(cartesian, polar, 0.5);
+      final canvas = TestRecordingCanvas();
+
+      const PolarAxis(angleTickCount: 4, radiusTickCount: 2)
+          .paint(canvas, morph, plotArea);
+
+      // The spoke of angle 1 goes from where the morph puts the center to
+      // where it puts the edge, as the marks do.
+      final spoke = _drawnPaths(canvas)[2 + 1];
+      final ends = [
+        morph.project(1, 0, plotArea),
+        morph.project(1, 10, plotArea),
+      ];
+      final bounds = spoke.getBounds();
+      expect(
+          bounds.topLeft,
+          offsetMoreOrLessEquals(
+            Offset(min(ends[0].dx, ends[1].dx), min(ends[0].dy, ends[1].dy)),
+            epsilon: 0.01,
+          ));
+      expect(
+          bounds.bottomRight,
+          offsetMoreOrLessEquals(
+            Offset(max(ends[0].dx, ends[1].dx), max(ends[0].dy, ends[1].dy)),
+            epsilon: 0.01,
+          ));
     });
   });
 }
+
+List<Path> _drawnPaths(TestRecordingCanvas canvas) => [
+      for (final invocation in canvas.invocations)
+        if (invocation.invocation.memberName == #drawPath)
+          invocation.invocation.positionalArguments[0] as Path,
+    ];

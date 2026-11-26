@@ -7,7 +7,8 @@ import 'package:pretty_charts/pretty_charts_next.dart';
 /// - "Next curve": the line morphs into a curve with another number of points,
 ///   and the y axis, computed from the data, animates to its new range;
 /// - "New data": the samples move;
-/// - "Hide samples" / "Show samples": the samples fade out or in;
+/// - "Hide samples" / "Show samples": the samples shrink to nothing or grow
+///   back where they are;
 /// - drag to pan, pinch or scroll to zoom, double-tap or "Reset zoom" to go
 ///   back;
 /// - hover or tap a point for its values.

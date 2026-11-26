@@ -39,8 +39,23 @@ final class BlendedCoord implements CoordMorph {
   bool get preservesStraightLines =>
       from.preservesStraightLines && to.preservesStraightLines;
 
+  /// Keeps blending from where it is, so that an interrupted transition goes
+  /// on or back smoothly: towards [to] or back to [from]. Towards another
+  /// coord, null: the chart blends this blend into it.
   @override
-  Coord? lerpTo(Coord other, double progress) => null;
+  Coord? lerpTo(Coord other, double progress) {
+    final target = other == to
+        ? 1.0
+        : other == from
+            ? 0.0
+            : null;
+    if (target == null) return null;
+    return BlendedCoord(
+      from,
+      to,
+      lerpDouble(this.progress, target, progress)!,
+    );
+  }
 
   /// A gesture during a morph applies to where the morph goes.
   @override

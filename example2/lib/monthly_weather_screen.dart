@@ -6,10 +6,12 @@ import 'package:pretty_charts/pretty_charts_next.dart';
 /// Made-up weather of two cities over a year, to show cyclic data: in polar,
 /// the year ends where it starts.
 ///
-/// - "Cartesian" / "Polar": the chart rolls up into a circle or unrolls, and
-///   the axes of one fade into the grid of the other. Temperature lines close
-///   into rings, rainfall bars become a rose chart;
-/// - "Temperatures" / "Rainfall": the lines and measures fade into bars;
+/// - "Cartesian" / "Polar": the chart rolls up into a circle or unrolls, axes
+///   included: the x axis curls into the circle and its ticks into spokes as
+///   they fade into the grid of the other. Temperature lines close into rings,
+///   rainfall bars become a rose chart;
+/// - "Temperatures" / "Rainfall": each line breaks into pieces that swell
+///   into the bars of its city, and the measures slide into the bars;
 /// - "New data": the measures move;
 /// - hover or tap a point or a bar for its value.
 class MonthlyWeatherScreen extends StatefulWidget {

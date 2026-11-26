@@ -106,39 +106,44 @@ void main() {
       expect(halfway[1].positions, [5, 5]);
     });
 
-    test('fades a removed mark out, under the others', () {
+    test('shrinks a removed mark to nothing where it is, under the others', () {
       final transition = MarksTransition(
         [
-          points('removed', [0, 0])
+          points('removed', [0, 0], color: black, radius: 4),
         ],
         [
-          points('added', [1, 1])
+          points('added', [1, 1], color: white),
         ],
       );
 
-      final halfway = transition.at(0.5).cast<PointsMark>();
+      final halfway = transition.at(0.5);
 
       expect(halfway.map((mark) => mark.key), ['removed', 'added']);
-      expect(halfway[0].color.a, closeTo(0.5, 0.01));
+      final removed = halfway.first as ShapesMark;
+      // Not faded: smaller.
+      expect(removed.color, black);
+      expect(removed.strokeWidth, 4);
+      expect(removed.shapes.single, [0, 0, 0, 0]);
     });
 
-    test('fades a new mark in', () {
+    test('grows a new mark from nothing', () {
       final transition = MarksTransition(
         [],
         [
-          points('added', [1, 1])
+          points('added', [1, 1], radius: 4),
         ],
       );
 
-      final start = transition.at(0).single as PointsMark;
-      final halfway = transition.at(0.5).single as PointsMark;
+      final start = transition.at(0).single as ShapesMark;
+      final halfway = transition.at(0.5).single as ShapesMark;
 
-      expect(start.color.a, 0);
-      expect(halfway.color.a, closeTo(0.5, 0.01));
-      expect(halfway.positions, [1, 1]);
+      expect(start.strokeWidth, 0);
+      expect(halfway.strokeWidth, 4);
+      expect(halfway.color, black);
+      expect(halfway.shapes.single, [1, 1, 1, 1]);
     });
 
-    test('cross-fades points whose number changed', () {
+    test('splits points whose number grew, each new one out of an old one', () {
       final transition = MarksTransition(
         [
           points('samples', [0, 0])
@@ -148,11 +153,86 @@ void main() {
         ],
       );
 
-      final halfway = transition.at(0.25).cast<PointsMark>();
+      final start = transition.at(0).single as ShapesMark;
+      final halfway = transition.at(0.5).single as ShapesMark;
 
-      expect(halfway.map((mark) => mark.positions.length), [2, 4]);
-      expect(halfway[0].color.a, closeTo(0.75, 0.01));
-      expect(halfway[1].color.a, closeTo(0.25, 0.01));
+      expect(start.shapes, [
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+      ]);
+      expect(halfway.shapes, [
+        [0.5, 0.5, 0.5, 0.5],
+        [1, 1, 1, 1],
+      ]);
+      expect(halfway.color, black);
+    });
+
+    test('turns a line into the bars of the same series, piece by piece', () {
+      final line = PathMark(
+        key: 'Paris temperatures',
+        points: Float64List.fromList([0, 10, 1, 10, 2, 20]),
+        color: black,
+        strokeWidth: 3,
+      );
+      final bars = RectsMark(
+        key: 'Paris rainfall',
+        // Bars around x = 0.5 and x = 1.5, 0.4 wide.
+        corners: Float64List.fromList([0.3, 0, 0.7, 50, 1.3, 0, 1.7, 80]),
+        color: black,
+      );
+      final transition = MarksTransition(
+        [line],
+        [bars],
+        seriesOf: const {
+          'Paris temperatures': 'Paris',
+          'Paris rainfall': 'Paris',
+        },
+      );
+
+      final start = transition.at(0).single as ShapesMark;
+      final halfway = transition.at(0.5).single as ShapesMark;
+
+      // Cut at x = 1, between the bars: each piece goes along the line, and
+      // back, with no area.
+      expect(start.strokeWidth, 3);
+      expect(start.shapes, [
+        [0, 10, 1, 10, 1, 10, 0, 10],
+        [1, 10, 2, 20, 2, 20, 1, 10],
+      ]);
+      // The top of each piece moves to the top of its bar, its bottom to the
+      // bottom of the bar, as the outline thins.
+      expect(halfway.strokeWidth, 1.5);
+      expect(halfway.shapes.first, [
+        0.15, 30, 0.85, 30, //
+        0.85, 5, 0.15, 5,
+      ]);
+      expect(transition.at(1).single, same(bars));
+    });
+
+    test('a removed mark is absorbed by a new one of the same color', () {
+      const blue = Color(0xFF2196F3);
+      final transition = MarksTransition(
+        [
+          points('measures', [0.4, 20, 1.6, 30],
+              color: blue.withValues(alpha: 0.4)),
+        ],
+        [
+          RectsMark(
+            key: 'bars',
+            corners: Float64List.fromList([0, 0, 1, 50, 1, 0, 2, 80]),
+            color: blue,
+          ),
+        ],
+      );
+
+      final end = transition.at(0.999).first as ShapesMark;
+
+      // Each point slides to the top of the closest bar, and shrinks there.
+      expect(end.shapes[0][0], closeTo(0.5, 0.01));
+      expect(end.shapes[0][1], closeTo(50, 0.1));
+      expect(end.shapes[1][0], closeTo(1.5, 0.01));
+      expect(end.shapes[1][1], closeTo(80, 0.1));
+      expect(end.strokeWidth, closeTo(0, 0.01));
     });
 
     test('returns the new marks themselves once finished', () {

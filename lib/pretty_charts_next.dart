@@ -7,6 +7,7 @@ export 'src/core/bar_layer.dart';
 export 'src/core/bubble_layer.dart';
 export 'src/core/blended_coord.dart';
 export 'src/core/cartesian.dart';
+export 'src/core/category_scale.dart';
 export 'src/core/cartesian_axis.dart';
 export 'src/core/cartesian_polar_morph.dart';
 export 'src/core/chart.dart';

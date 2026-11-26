@@ -687,6 +687,10 @@ class RenderChart extends RenderBox {
       paintHighlight(canvas, hit, coord, plotArea);
     }
     canvas.restore();
+
+    for (final axis in _axes) {
+      axis.paintOver(canvas, coord, plotArea);
+    }
   }
 }
 

@@ -79,7 +79,7 @@ abstract class AutoScale implements Scale {
 /// of [plotArea].
 ///
 /// Each coordinate system has its own axes: `Cartesian(x:, y:)`,
-/// `Polar(angle:, radius:)`, later `Ternary(a:, b:, c:)`…
+/// `Polar(angle:, radius:)`, `Ternary(total:)`…
 ///
 /// Marks are never stored in pixels: this is the only place where pixels
 /// appear. Resizing, zooming or switching to another coordinate system only
@@ -229,7 +229,8 @@ final class RectsMark extends Mark {
 }
 
 /// Filled shapes with a round outline: what marks of different kinds morph
-/// through, so that a line can turn into bars, or points into a line.
+/// through, so that a line can turn into bars, or points into a line. Also
+/// the polygons of a `PolygonLayer`.
 ///
 /// Any mark can be drawn as shapes. A line is a shape with no area and an
 /// outline as wide as the line; a point, a shape shrunk to that point with an
@@ -266,7 +267,8 @@ Color colorOf(Mark mark) => switch (mark) {
         color,
     };
 
-/// A data item under the pointer: a point of a line or of a scatter, or a bar.
+/// A data item under the pointer: a point of a line or of a scatter, a bar,
+/// or a polygon.
 final class ChartHit {
   const ChartHit({
     required this.mark,
@@ -283,10 +285,11 @@ final class ChartHit {
   Object get layerKey => mark.key;
 
   /// The position of the item in its layer: the index of the point in `x`
-  /// and `y`, or of the bar.
+  /// and `y`, or of the bar; 0 for a polygon.
   final int index;
 
-  /// The data values of the point, or of the middle of the top of the bar.
+  /// The data values of the point, of the middle of the top of the bar, or
+  /// of the middle of the polygon.
   /// A date is in milliseconds: `TimeScale.dateOf(hit.x)` gives it back.
   final double x;
   final double y;
@@ -341,7 +344,7 @@ enum LegendSymbol { line, point, box }
 ///
 /// Axes are what decide the margins: the chart asks each axis how much room it
 /// needs with [measure], and the plot area is what remains. They are painted
-/// under the marks.
+/// under the marks, except what [paintOver] paints.
 abstract class ChartAxis {
   const ChartAxis();
 
@@ -349,4 +352,8 @@ abstract class ChartAxis {
   EdgeInsets measure(Coord coord);
 
   void paint(Canvas canvas, Coord coord, Rect plotArea);
+
+  /// Paints over the marks what they must not cover, like the outline of a
+  /// plot whose regions fill it up to its edges. Nothing by default.
+  void paintOver(Canvas canvas, Coord coord, Rect plotArea) {}
 }

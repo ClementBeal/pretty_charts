@@ -25,6 +25,9 @@ void paintMark(Canvas canvas, Mark mark, Coord coord, Rect plotArea) {
 /// pixels of its edge, or null. Being inside a bar or a point counts as a
 /// distance of 0: inside several bubbles, the smallest wins, being on top.
 /// Marks drawn last are on top, so they win a tie.
+///
+/// A polygon is a region under the data: it is hit only when [position] is
+/// inside it and no point, line or bar is.
 ChartHit? hitTestMarks(
   List<Mark> marks,
   Offset position,
@@ -33,6 +36,8 @@ ChartHit? hitTestMarks(
   required double maxDistance,
 }) {
   ChartHit? closest;
+  // The polygon on top under the position.
+  ChartHit? region;
   var closestDistance = maxDistance;
   var closestRadius = double.infinity;
   for (final mark in marks.reversed) {
@@ -55,10 +60,14 @@ ChartHit? hitTestMarks(
             closest = ChartHit(mark: mark, index: i ~/ 2, x: x, y: y);
           }
         }
-      // Only drawn during transitions: the data under the pointer is that
-      // of the marks the transition goes to.
-      case ShapesMark():
-        continue;
+      case ShapesMark(:final shapes):
+        if (region != null) continue;
+        for (final (i, shape) in shapes.indexed) {
+          if (!_shapePath(shape, coord, plotArea).contains(position)) continue;
+          final (x, y) = _centroid(shape);
+          region = ChartHit(mark: mark, index: i, x: x, y: y);
+          break;
+        }
       case RectsMark(:final corners):
         for (var i = 0; i < corners.length; i += 4) {
           final path = _rectPath(corners, i, coord, plotArea);
@@ -73,10 +82,51 @@ ChartHit? hitTestMarks(
         }
     }
   }
-  return closest;
+  return closest ?? region;
 }
 
-/// Shows which item [hit] is: a ring around a point, an outline around a bar.
+/// The outline of [shape], closed.
+Path _shapePath(Float64List shape, Coord coord, Rect plotArea) {
+  final path = _GappedPath(coord, plotArea);
+  if (shape.isEmpty) return path.path;
+  path.moveTo(shape[0], shape[1]);
+  for (var i = 2; i < shape.length; i += 2) {
+    path.segment(shape[i - 2], shape[i - 1], shape[i], shape[i + 1]);
+  }
+  path.segment(
+    shape[shape.length - 2],
+    shape[shape.length - 1],
+    shape[0],
+    shape[1],
+  );
+  return path.path..close();
+}
+
+/// The middle of the area of [shape], in data coordinates; the average of
+/// its points when it has no area.
+(double, double) _centroid(Float64List shape) {
+  final count = shape.length ~/ 2;
+  var (area, x, y) = (0.0, 0.0, 0.0);
+  for (var i = 0; i < count; i++) {
+    final j = (i + 1) % count;
+    final (x0, y0) = (shape[i * 2], shape[i * 2 + 1]);
+    final (x1, y1) = (shape[j * 2], shape[j * 2 + 1]);
+    final cross = x0 * y1 - x1 * y0;
+    area += cross;
+    x += (x0 + x1) * cross;
+    y += (y0 + y1) * cross;
+  }
+  if (area.abs() > 1e-12) return (x / (3 * area), y / (3 * area));
+  var (sumX, sumY) = (0.0, 0.0);
+  for (var i = 0; i < count; i++) {
+    sumX += shape[i * 2];
+    sumY += shape[i * 2 + 1];
+  }
+  return (sumX / count, sumY / count);
+}
+
+/// Shows which item [hit] is: a ring around a point, an outline around a bar
+/// or a polygon.
 void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
   final stroke = Paint()
     ..style = PaintingStyle.stroke
@@ -98,8 +148,12 @@ void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
       canvas
         ..drawCircle(center, _highlightRadius, Paint()..color = _white)
         ..drawCircle(center, _highlightRadius, stroke..color = color);
-    case ShapesMark():
-      return;
+    case ShapesMark(:final shapes, :final color):
+      if (hit.index >= shapes.length) return;
+      canvas.drawPath(
+        _shapePath(shapes[hit.index], coord, plotArea),
+        stroke..color = Color.lerp(color, _black, 0.4)!,
+      );
     case RectsMark(:final corners, :final color):
       final path = _rectPath(corners, hit.index * 4, coord, plotArea);
       if (path == null) return;

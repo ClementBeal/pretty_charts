@@ -183,6 +183,9 @@ final class MarksTransition {
     final (startPositions, endPositions) =
         (Float64List(count * 2), Float64List(count * 2));
     final (startSizes, endSizes) = (Float64List(count), Float64List(count));
+    final withBounds = start.bounds != null || end.bounds != null;
+    final (startBounds, endBounds) =
+        (Float64List(count * 4), Float64List(count * 4));
     final texts = <String>[];
     void add(int k, String text, int? from, int? to) {
       texts.add(text);
@@ -197,6 +200,10 @@ final class MarksTransition {
         ..[k * 2 + 1] = toMark.positions[toIndex * 2 + 1];
       startSizes[k] = from == null ? 0 : start.fontSizeAt(from);
       endSizes[k] = to == null ? 0 : end.fontSizeAt(to);
+      if (withBounds) {
+        startBounds.setAll(k * 4, _boundsAt(fromMark, fromIndex));
+        endBounds.setAll(k * 4, _boundsAt(toMark, toIndex));
+      }
     }
 
     for (var j = 0; j < end.texts.length; j++) {
@@ -206,12 +213,35 @@ final class MarksTransition {
       add(end.texts.length + k, start.texts[i], i, null);
     }
     return (
-      _copyText(start,
-          positions: startPositions, texts: texts, fontSizes: startSizes),
-      _copyText(end,
-          positions: endPositions, texts: texts, fontSizes: endSizes),
+      _copyText(
+        start,
+        positions: startPositions,
+        texts: texts,
+        fontSizes: startSizes,
+        bounds: withBounds ? startBounds : null,
+      ),
+      _copyText(
+        end,
+        positions: endPositions,
+        texts: texts,
+        fontSizes: endSizes,
+        bounds: withBounds ? endBounds : null,
+      ),
     );
   }
+
+  /// The rectangle a text of [mark] must fit in; with none, one so large
+  /// that any text fits.
+  static List<double> _boundsAt(TextMark mark, int index) =>
+      switch (mark.bounds) {
+        final bounds? => bounds.sublist(index * 4, index * 4 + 4),
+        null => const [
+            -double.maxFinite,
+            -double.maxFinite,
+            double.maxFinite,
+            double.maxFinite,
+          ],
+      };
 
   /// [start] and [end] with the same rectangles, in the same order: each
   /// rectangle moves to the one with the same key. One that comes in grows
@@ -224,6 +254,7 @@ final class MarksTransition {
     final endIndexOf = {for (final (i, key) in endKeys.indexed) key: i};
     final (startCorners, endCorners) = (<double>[], <double>[]);
     final (startColors, endColors) = (<Color>[], <Color>[]);
+    final (startPulls, endPulls) = (<double>[], <double>[]);
     // Where the rectangle before the next one ends, along x.
     var (startEdge, endEdge) = (
       start.corners.isEmpty ? 0.0 : start.corners[0],
@@ -248,6 +279,8 @@ final class MarksTransition {
       endCorners.addAll(endRect);
       startColors.add(from != null ? start.colorAt(from) : end.colorAt(to!));
       endColors.add(to != null ? end.colorAt(to) : start.colorAt(from!));
+      startPulls.add(from != null ? start.pullAt(from) : 0);
+      endPulls.add(to != null ? end.pullAt(to) : 0);
       (startEdge, endEdge) = (startRect[2], endRect[2]);
     }
 
@@ -276,12 +309,14 @@ final class MarksTransition {
         corners: Float64List.fromList(startCorners),
         color: start.color,
         colors: startColors,
+        pulls: Float64List.fromList(startPulls),
       ),
       RectsMark(
         key: end.key,
         corners: Float64List.fromList(endCorners),
         color: end.color,
         colors: endColors,
+        pulls: Float64List.fromList(endPulls),
       ),
     );
   }
@@ -291,6 +326,7 @@ final class MarksTransition {
     Float64List? positions,
     List<String>? texts,
     required Float64List fontSizes,
+    Float64List? bounds,
   }) =>
       TextMark(
         key: mark.key,
@@ -300,6 +336,7 @@ final class MarksTransition {
         fontSize: mark.fontSize,
         fontSizes: fontSizes,
         offset: mark.offset,
+        bounds: bounds ?? mark.bounds,
       );
 
   static (PathMark, PathMark) _alignLines(PathMark start, PathMark end) {
@@ -382,6 +419,9 @@ Mark lerpMark(Mark from, Mark to, double progress) {
           end.colorAt,
           progress,
         ),
+        pulls: start.pulls == null && end.pulls == null
+            ? null
+            : _lerpCoordinates(_pullsOf(start), _pullsOf(end), progress),
       ),
     (final TextMark start, final TextMark end) => TextMark(
         key: end.key,
@@ -397,6 +437,10 @@ Mark lerpMark(Mark from, Mark to, double progress) {
                 progress,
               ),
         offset: Offset.lerp(start.offset, end.offset, progress)!,
+        bounds: switch ((start.bounds, end.bounds)) {
+          (final from?, final to?) => _lerpCoordinates(from, to, progress),
+          _ => end.bounds,
+        },
       ),
     (final ShapesMark start, final ShapesMark end) => ShapesMark(
         key: end.key,
@@ -436,6 +480,10 @@ List<Color>? _lerpColors(
             for (var i = 0; i < count; i++)
               Color.lerp(startColorAt(i), endColorAt(i), progress)!,
           ];
+
+/// The pull of each rectangle of [mark].
+Float64List _pullsOf(RectsMark mark) =>
+    mark.pulls ?? Float64List(mark.corners.length ~/ 4);
 
 /// The size of each text of [mark].
 Float64List _fontSizesOf(TextMark mark) {

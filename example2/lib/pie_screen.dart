@@ -8,7 +8,8 @@ import 'package:pretty_charts/pretty_charts_next.dart';
 /// - "Donut" / "Pie": the hole opens and closes;
 /// - "Stacked bar" / "Pie": the pie unrolls into a bar of 100 %, and rolls
 ///   back up;
-/// - drag to turn the pie, hover or tap a slice for its amount.
+/// - click or tap a slice to pull it out of the pie, again to put it back;
+/// - drag to turn the pie, hover a slice for its amount.
 class PieScreen extends StatefulWidget {
   const PieScreen({super.key});
 
@@ -22,6 +23,9 @@ class _PieScreenState extends State<PieScreen> {
   var _month = 0;
   var _donut = true;
   var _pie = true;
+
+  /// The categories of the slices pulled out.
+  final _pulledOut = <String>{};
 
   static const _months = ['January', 'February', 'March', 'April'];
 
@@ -64,6 +68,7 @@ class _PieScreenState extends State<PieScreen> {
         color: (expense) => expense.color,
         hole: _donut ? 0.5 : 0,
         label: _percent,
+        pulledOut: _pulledOut,
       ),
     ];
     return Padding(
@@ -106,7 +111,8 @@ class _PieScreenState extends State<PieScreen> {
               coord: _pie
                   ? const Polar(
                       angle: LinearScale(0, 1),
-                      radius: LinearScale(0, 1),
+                      // Room for the slices pulled out.
+                      radius: LinearScale(0, 1.08),
                     )
                   // The bar in the middle third of the height.
                   : const Cartesian(
@@ -118,6 +124,15 @@ class _PieScreenState extends State<PieScreen> {
               ),
               interactive: true,
               tooltipBuilder: _tooltip,
+              onSelected: (hit) {
+                if (hit?.item case final _Expense expense) {
+                  setState(() {
+                    if (!_pulledOut.remove(expense.category)) {
+                      _pulledOut.add(expense.category);
+                    }
+                  });
+                }
+              },
               layers: layers,
             ),
           ),

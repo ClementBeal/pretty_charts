@@ -48,6 +48,8 @@ final class PieLayer<T> extends ChartLayer {
     this.label,
     this.labelColor = const Color(0xFF212121),
     this.labelFontSize = 12,
+    this.pulledOut = const {},
+    this.pullDistance = 12,
   })  : items = null,
         _values = values,
         _names = names,
@@ -66,6 +68,8 @@ final class PieLayer<T> extends ChartLayer {
     this.label,
     this.labelColor = const Color(0xFF212121),
     this.labelFontSize = 12,
+    this.pulledOut = const {},
+    this.pullDistance = 12,
   })  : _valueOf = value,
         _nameOf = name,
         _colorOf = color,
@@ -89,14 +93,24 @@ final class PieLayer<T> extends ChartLayer {
   final double hole;
 
   /// Writes a text in the middle of each slice that is not empty; none when
-  /// null. Where the texts of thin slices would cover one another, some go
-  /// without.
+  /// null. A text wider than its slice is left out.
   final PieLabelFormat? label;
 
   final Color labelColor;
 
   /// In pixels.
   final double labelFontSize;
+
+  /// The names of the slices pulled out of the pie, [pullDistance] pixels
+  /// along their middle: the slices the user picked. In a `Cartesian`,
+  /// they are lifted out of the stacked bar.
+  ///
+  /// A pulled out slice goes beyond the circle: a `Polar` radius scale
+  /// going a little further than 1, `LinearScale(0, 1.1)`, leaves it room.
+  final Set<String> pulledOut;
+
+  /// In pixels.
+  final double pullDistance;
 
   int get length => items?.length ?? _values!.length;
 
@@ -164,6 +178,9 @@ final class PieLayer<T> extends ChartLayer {
         // A slice moves to the slice of the same name, whatever comes in or
         // leaves.
         itemKeys: names,
+        pulls: Float64List.fromList([
+          for (final name in names) pulledOut.contains(name) ? pullDistance : 0,
+        ]),
       ),
       if (label case final label?)
         TextMark(
@@ -185,6 +202,10 @@ final class PieLayer<T> extends ChartLayer {
             for (var i = 0; i < length; i++)
               if (values[i] > 0) names[i],
           ],
+          bounds: Float64List.fromList([
+            for (var i = 0; i < length; i++)
+              if (values[i] > 0) ...corners.sublist(i * 4, i * 4 + 4),
+          ]),
         ),
     ];
   }

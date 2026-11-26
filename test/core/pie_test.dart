@@ -70,6 +70,55 @@ void main() {
     expect(hit?.color, green);
   });
 
+  test('a slice pulled out moves along its middle, and is hit there', () {
+    const plotArea = Rect.fromLTWH(0, 0, 200, 200);
+    final pulled = const PieLayer<Object>(
+      key: 'pie',
+      values: [1, 1],
+      names: ['a', 'b'],
+      colors: [red, green],
+      pulledOut: {'b'},
+      pullDistance: 20,
+    ).build();
+    final [slices as RectsMark] = pulled;
+
+    expect(slices.pulls, [0, 20]);
+    // b, the second half of the turn, is on the left: pulled 20 pixels to
+    // the left, beyond the circle, leaving a gap left of the center.
+    final beyond = hitTestMarks(
+      pulled,
+      const Offset(-30, 100),
+      pie,
+      plotArea.inflate(20),
+      maxDistance: 0,
+    );
+    expect(beyond?.index, 1);
+    final gap = hitTestMarks(
+      pulled,
+      const Offset(95, 100),
+      pie,
+      plotArea.inflate(20),
+      maxDistance: 0,
+    );
+    expect(gap, isNull);
+  });
+
+  test('leaves out the text of a slice too thin for it', () {
+    // A ring 150 pixels thick: wide enough for 'a 50 %'.
+    const plotArea = Rect.fromLTWH(0, 0, 600, 600);
+    final canvas = TestRecordingCanvas();
+    final [_, labels as TextMark] = layer([1, 0.001, 1], hole: 0.5).build();
+
+    expect(labels.bounds, hasLength(12));
+    paintMark(canvas, labels, pie, plotArea);
+
+    expect(
+      canvas.invocations
+          .where((call) => call.invocation.memberName == #drawParagraph),
+      hasLength(2),
+    );
+  });
+
   group('MarksTransition', () {
     test('moves each slice to the slice of the same name', () {
       final [from, _] = layer([1, 1, 2]).build();

@@ -77,7 +77,8 @@ ChartHit? hitTestMarks(
         }
       case RectsMark(:final corners):
         for (var i = 0; i < corners.length; i += 4) {
-          final path = _rectPath(corners, i, coord, plotArea);
+          final path =
+              _rectPath(corners, i, coord, plotArea, pull: mark.pullAt(i ~/ 4));
           if (path != null && path.contains(position)) {
             return ChartHit(
               mark: mark,
@@ -164,7 +165,13 @@ void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
         stroke..color = Color.lerp(hit.color, _black, 0.4)!,
       );
     case RectsMark(:final corners):
-      final path = _rectPath(corners, hit.index * 4, coord, plotArea);
+      final path = _rectPath(
+        corners,
+        hit.index * 4,
+        coord,
+        plotArea,
+        pull: (hit.mark as RectsMark).pullAt(hit.index),
+      );
       if (path == null) return;
       // Darker than the bar, to stand out on it.
       canvas.drawPath(
@@ -210,7 +217,13 @@ void _paintPath(Canvas canvas, PathMark mark, Coord coord, Rect plotArea) {
 void _paintRects(Canvas canvas, RectsMark mark, Coord coord, Rect plotArea) {
   final paths = <Color, Path>{};
   for (var i = 0; i < mark.corners.length; i += 4) {
-    final rect = _rectPath(mark.corners, i, coord, plotArea);
+    final rect = _rectPath(
+      mark.corners,
+      i,
+      coord,
+      plotArea,
+      pull: mark.pullAt(i ~/ 4),
+    );
     if (rect == null) continue;
     paths
         .putIfAbsent(mark.colorAt(i ~/ 4), Path.new)
@@ -222,8 +235,16 @@ void _paintRects(Canvas canvas, RectsMark mark, Coord coord, Rect plotArea) {
 }
 
 /// The outline of the rectangle starting at [start] in [corners], or null
-/// when one of its corners cannot be projected: it is not drawn.
-Path? _rectPath(Float64List corners, int start, Coord coord, Rect plotArea) {
+/// when one of its corners cannot be projected: it is not drawn. A [pull]
+/// moves it that many pixels from the middle of its bottom side towards the
+/// middle of its top side.
+Path? _rectPath(
+  Float64List corners,
+  int start,
+  Coord coord,
+  Rect plotArea, {
+  double pull = 0,
+}) {
   final (left, bottom, right, top) = (
     corners[start],
     corners[start + 1],
@@ -246,7 +267,14 @@ Path? _rectPath(Float64List corners, int start, Coord coord, Rect plotArea) {
     ..segment(right, bottom, right, top)
     ..segment(right, top, left, top)
     ..segment(left, top, left, bottom);
-  return path.path..close();
+  path.path.close();
+  if (pull == 0) return path.path;
+  final middle = (left + right) / 2;
+  final direction = directionBetween(
+    coord.project(middle, bottom, plotArea),
+    coord.project(middle, top, plotArea),
+  );
+  return direction == null ? path.path : path.path.shift(direction * pull);
 }
 
 /// All the shapes of [mark] as one filled path per color and one outline per
@@ -318,15 +346,33 @@ void _paintTexts(Canvas canvas, TextMark mark, Coord coord, Rect plotArea) {
       mark.texts[i],
       TextStyle(color: mark.color, fontSize: fontSize),
     );
-    labelCanvas.paintAt(
-      text,
-      center + mark.offset - Offset(text.width / 2, text.height / 2),
-    );
+    final box =
+        (center + mark.offset) - Offset(text.width / 2, text.height / 2) &
+            text.size;
+    if (_fits(box, mark.bounds, i, coord, plotArea)) {
+      labelCanvas.paintAt(text, box.topLeft);
+    }
     text.dispose();
   }
 }
 
 const _smallestFontSize = 1.0;
+
+/// Whether [box] is inside the rectangle [index] of [bounds], drawn through
+/// [coord]; always when there are no bounds.
+bool _fits(
+  Rect box,
+  Float64List? bounds,
+  int index,
+  Coord coord,
+  Rect plotArea,
+) {
+  if (bounds == null) return true;
+  final room = _rectPath(bounds, index * 4, coord, plotArea);
+  return room != null &&
+      [box.topLeft, box.topRight, box.bottomLeft, box.bottomRight]
+          .every(room.contains);
+}
 
 void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
   if (mark.radii != null) return _paintBubbles(canvas, mark, coord, plotArea);

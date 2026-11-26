@@ -225,6 +225,7 @@ final class RectsMark extends Mark {
     required this.color,
     this.colors,
     this.itemKeys,
+    this.pulls,
   });
 
   /// Two opposite corners per rectangle, in data coordinates, interleaved:
@@ -248,7 +249,15 @@ final class RectsMark extends Mark {
   /// neighbors, along x, one that leaves shrinks there.
   final List<Object>? itemKeys;
 
+  /// One distance per rectangle, in pixels, that moves it away from its
+  /// bottom side, in the direction it stands through the coord, or null
+  /// when none moves: a slice pulled out of its pie along its middle, a
+  /// part lifted out of a stacked bar.
+  final Float64List? pulls;
+
   Color colorAt(int index) => colors?[index] ?? color;
+
+  double pullAt(int index) => pulls?[index] ?? 0;
 }
 
 /// Filled shapes with a round outline: what marks of different kinds morph
@@ -303,6 +312,7 @@ final class TextMark extends Mark {
     this.fontSizes,
     this.offset = Offset.zero,
     this.itemKeys,
+    this.bounds,
   });
 
   /// Where each text is centered, in data coordinates, interleaved: `x0, y0,
@@ -328,6 +338,12 @@ final class TextMark extends Mark {
   /// One key per text, or null. With keys, a transition moves each text to
   /// the one with the same key; without, to the same words, else in order.
   final List<Object>? itemKeys;
+
+  /// One rectangle per text, as two opposite corners in data coordinates
+  /// like those of a [RectsMark], or null. A text with a rectangle is
+  /// written only where it fits inside it, drawn through the coord: the
+  /// share of a slice too thin for it is left out.
+  final Float64List? bounds;
 
   double fontSizeAt(int index) => fontSizes?[index] ?? fontSize;
 }

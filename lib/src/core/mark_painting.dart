@@ -357,9 +357,23 @@ void _paintTexts(Canvas canvas, TextMark mark, Coord coord, Rect plotArea) {
       mark.texts[i],
       TextStyle(color: mark.color, fontSize: fontSize),
     );
-    final box =
-        (center + mark.offset) - Offset(text.width / 2, text.height / 2) &
-            text.size;
+    var middle = center + mark.offset;
+    if (mark.outward) {
+      final direction = _outwardAt(
+        mark.positions[i * 2],
+        mark.positions[i * 2 + 1],
+        coord,
+        plotArea,
+      );
+      // The side of the text facing its position just beyond it.
+      if (direction != null) {
+        middle += direction *
+            (direction.dx.abs() * text.width / 2 +
+                direction.dy.abs() * text.height / 2 +
+                _outwardGap);
+      }
+    }
+    final box = middle - Offset(text.width / 2, text.height / 2) & text.size;
     if (_fits(box, mark.bounds, i, coord, plotArea)) {
       labelCanvas.paintAt(text, box.topLeft);
     }
@@ -368,6 +382,19 @@ void _paintTexts(Canvas canvas, TextMark mark, Coord coord, Rect plotArea) {
 }
 
 const _smallestFontSize = 1.0;
+
+/// Between a text written outward and its position, in pixels.
+const _outwardGap = 4.0;
+
+/// The direction on screen in which y grows at ([x], [y]), or null when
+/// there is none.
+Offset? _outwardAt(double x, double y, Coord coord, Rect plotArea) {
+  final step = math.max(y.abs(), 1) * 1e-3;
+  return directionBetween(
+    coord.project(x, y, plotArea),
+    coord.project(x, y + step, plotArea),
+  );
+}
 
 /// Whether [box] is inside the rectangle [index] of [bounds], drawn through
 /// [coord]; always when there are no bounds.

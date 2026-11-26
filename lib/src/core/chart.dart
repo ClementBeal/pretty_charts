@@ -491,13 +491,15 @@ class RenderChart extends RenderBox {
       maxDistance: _hitRadius,
     );
     if (hit == null) return null;
-    final layer = _layers.where((layer) => layer.key == hit.layerKey);
     return ChartHit(
       mark: hit.mark,
       index: hit.index,
       x: hit.x,
       y: hit.y,
-      item: layer.firstOrNull?.itemAt(hit.index),
+      item: _layers
+          .map((layer) => layer.itemOfMark(hit.mark.key, hit.index))
+          .nonNulls
+          .firstOrNull,
     );
   }
 

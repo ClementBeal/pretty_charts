@@ -341,6 +341,7 @@ final class MarksTransition {
         fontSizes: fontSizes,
         offset: mark.offset,
         bounds: bounds ?? mark.bounds,
+        outward: mark.outward,
       );
 
   static (PathMark, PathMark) _alignLines(PathMark start, PathMark end) {
@@ -447,6 +448,7 @@ Mark lerpMark(Mark from, Mark to, double progress) {
           (final from?, final to?) => _lerpCoordinates(from, to, progress),
           _ => end.bounds,
         },
+        outward: end.outward,
       ),
     (final ShapesMark start, final ShapesMark end) => ShapesMark(
         key: end.key,

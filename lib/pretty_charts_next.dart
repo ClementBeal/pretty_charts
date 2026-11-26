@@ -13,6 +13,7 @@ export 'src/core/cartesian_polar_morph.dart';
 export 'src/core/chart.dart';
 export 'src/core/chart_controller.dart';
 export 'src/core/core.dart';
+export 'src/core/dependency_wheel_layer.dart';
 export 'src/core/line_layer.dart';
 export 'src/core/legend.dart';
 export 'src/core/linear_scale.dart';

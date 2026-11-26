@@ -323,10 +323,11 @@ final class TextMark extends Mark {
     this.offset = Offset.zero,
     this.itemKeys,
     this.bounds,
+    this.outward = false,
   });
 
   /// Where each text is centered, in data coordinates, interleaved: `x0, y0,
-  /// x1, y1, …`.
+  /// x1, y1, …`; or, when [outward], where it starts.
   final Float64List positions;
 
   /// One per position.
@@ -354,6 +355,12 @@ final class TextMark extends Mark {
   /// written only where it fits inside it, drawn through the coord: the
   /// share of a slice too thin for it is left out.
   final Float64List? bounds;
+
+  /// Whether each text is written just beyond its position, on the side
+  /// where y grows through the coord, instead of centered on it: around a
+  /// circle in a `Polar`, outside it, whatever its side; above its position
+  /// in a `Cartesian`.
+  final bool outward;
 
   double fontSizeAt(int index) => fontSizes?[index] ?? fontSize;
 }
@@ -449,6 +456,13 @@ abstract class ChartLayer {
   /// object a point or a bar comes from, given back to a tooltip. Null when
   /// the layer does not keep it.
   Object? itemAt(int index) => null;
+
+  /// The data item behind the item [index] of its mark of key [markKey], or
+  /// null when the mark is not one of its own: [itemAt] for its mark of key
+  /// [key]. A layer that builds several marks the pointer hits gives the
+  /// items of the others.
+  Object? itemOfMark(Object markKey, int index) =>
+      markKey == key ? itemAt(index) : null;
 }
 
 /// A line in a `ChartLegend`: a small [symbol] in [color], then [label].

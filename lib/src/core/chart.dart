@@ -7,9 +7,11 @@ import 'package:flutter/widgets.dart';
 
 import 'blended_coord.dart';
 import 'cartesian.dart';
+import 'cartesian_3d.dart';
 import 'chart_controller.dart';
 import 'core.dart';
 import 'mark_painting.dart';
+import 'mark_painting_3d.dart';
 import 'marks_transition.dart';
 
 /// How the chart animates when its layers or its coord change.
@@ -483,19 +485,28 @@ class RenderChart extends RenderBox {
         when !clip.contains(position)) {
       return null;
     }
-    final hit = hitTestMarks(
-      _targetMarks,
-      position,
-      coordOnScreen,
-      _plotArea,
-      maxDistance: _hitRadius,
-    );
+    // The marks with three values are drawn over the others.
+    final hit = hitTest3DMarks(
+          _targetMarks.whereType<Mark3D>().toList(),
+          position,
+          coordOnScreen,
+          _plotArea,
+          maxDistance: _hitRadius,
+        ) ??
+        hitTestMarks(
+          _targetMarks,
+          position,
+          coordOnScreen,
+          _plotArea,
+          maxDistance: _hitRadius,
+        );
     if (hit == null) return null;
     return ChartHit(
       mark: hit.mark,
       index: hit.index,
       x: hit.x,
       y: hit.y,
+      z: hit.z,
       item: _layers
           .map((layer) => layer.itemOfMark(hit.mark.key, hit.index))
           .nonNulls
@@ -504,8 +515,11 @@ class RenderChart extends RenderBox {
   }
 
   /// Where [hit] is, in the chart's pixels.
-  Offset pixelOf(ChartHit hit) =>
-      coordOnScreen.project(hit.x, hit.y, _plotArea);
+  Offset pixelOf(ChartHit hit) => switch (hit.z) {
+        final z? =>
+          project3DPoint(coordOnScreen, hit.x, hit.y, z, _plotArea).pixel,
+        null => coordOnScreen.project(hit.x, hit.y, _plotArea),
+      };
 
   /// The coord at the current point of the transition.
   Coord get coordOnScreen {
@@ -526,7 +540,36 @@ class RenderChart extends RenderBox {
   static Coord _fitToMarks(Coord coord, List<Mark> marks) {
     var (firstMin, firstMax) = (double.infinity, double.negativeInfinity);
     var (secondMin, secondMax) = (double.infinity, double.negativeInfinity);
+    var (thirdMin, thirdMax) = (double.infinity, double.negativeInfinity);
+    void addPoint(double first, double second) {
+      if (!first.isFinite || !second.isFinite) return;
+      firstMin = math.min(firstMin, first);
+      firstMax = math.max(firstMax, first);
+      secondMin = math.min(secondMin, second);
+      secondMax = math.max(secondMax, second);
+    }
+
+    void addThird(double third) {
+      if (!third.isFinite) return;
+      thirdMin = math.min(thirdMin, third);
+      thirdMax = math.max(thirdMax, third);
+    }
+
     for (final mark in marks) {
+      switch (mark) {
+        case Points3DMark(positions: final coordinates) ||
+              Path3DMark(points: final coordinates):
+          for (var i = 0; i < coordinates.length; i += 3) {
+            addPoint(coordinates[i], coordinates[i + 1]);
+            addThird(coordinates[i + 2]);
+          }
+        // The corners of its grid, and its heights.
+        case SurfaceMark(:final x, :final y, :final values):
+          addPoint(x.min, y.min);
+          addPoint(x.max, y.max);
+          values.forEach(addThird);
+        default:
+      }
       final coordinates = switch (mark) {
         PathMark() => mark.points,
         PointsMark() => mark.positions,
@@ -539,14 +582,11 @@ class RenderChart extends RenderBox {
         // The corners of its grid.
         ContourMark(:final x, :final y) =>
           Float64List.fromList([x.min, y.min, x.max, y.max]),
+        // Added above, with their third values.
+        Mark3D() => Float64List(0),
       };
       for (var i = 0; i < coordinates.length; i += 2) {
-        final (first, second) = (coordinates[i], coordinates[i + 1]);
-        if (!first.isFinite || !second.isFinite) continue;
-        firstMin = math.min(firstMin, first);
-        firstMax = math.max(firstMax, first);
-        secondMin = math.min(secondMin, second);
-        secondMax = math.max(secondMax, second);
+        addPoint(coordinates[i], coordinates[i + 1]);
       }
     }
     // No finite data point: the ranges stay empty.
@@ -554,6 +594,7 @@ class RenderChart extends RenderBox {
     return coord.fitToData(
       hasData ? (min: firstMin, max: firstMax) : null,
       hasData ? (min: secondMin, max: secondMax) : null,
+      thirdMin <= thirdMax ? (min: thirdMin, max: thirdMax) : null,
     );
   }
 
@@ -719,8 +760,16 @@ class RenderChart extends RenderBox {
     canvas.clipRect(plotArea);
     if (coord.clip(plotArea) case final clip?) canvas.clipPath(clip);
     for (final mark in _marksOnScreen) {
-      paintMark(canvas, mark, coord, plotArea);
+      if (mark is! Mark3D) paintMark(canvas, mark, coord, plotArea);
     }
+    // Over the others, all together, so that the nearest hide the
+    // farthest: those on the floor of a 3D box are under them all.
+    paint3DMarks(
+      canvas,
+      _marksOnScreen.whereType<Mark3D>().toList(),
+      coord,
+      plotArea,
+    );
     if (_highlight case final hit?) {
       paintHighlight(canvas, hit, coord, plotArea);
     }
@@ -746,6 +795,15 @@ Coord? _carriedOver(Coord view, Coord base, Coord newBase) => switch ((
           x: _carriedOverScale(view.x, base.x, newBase.x),
           y: _carriedOverScale(view.y, base.y, newBase.y),
         ),
+      // Zooming and dragging only move the camera around the box. When the
+      // app moves it, it shows the box from there.
+      (
+        final Cartesian3D view,
+        final Cartesian3D base,
+        final Cartesian3D newBase
+      )
+          when newBase.camera == base.camera =>
+        newBase.withCamera(view.camera),
       _ => null,
     };
 

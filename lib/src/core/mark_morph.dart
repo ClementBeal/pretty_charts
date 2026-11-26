@@ -197,8 +197,9 @@ List<_Item> _itemsOf(Mark mark) {
         for (final point in _offsets(points))
           _Item.point(point, stroke: strokeWidth),
       ],
-    // Texts and contours never morph into other marks: see MarksTransition.
-    TextMark() || ContourMark() => <_Item>[],
+    // Texts, contours and 3D marks never morph into other marks: see
+    // MarksTransition.
+    TextMark() || ContourMark() || Mark3D() => <_Item>[],
   };
   return items..sort((a, b) => a.x.compareTo(b.x));
 }

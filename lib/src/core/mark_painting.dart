@@ -7,6 +7,7 @@ import 'package:flutter/painting.dart';
 import 'axis_labels.dart';
 import 'contours.dart';
 import 'core.dart';
+import 'mark_painting_3d.dart';
 
 /// Draws [mark] through [coord].
 ///
@@ -26,6 +27,8 @@ void paintMark(Canvas canvas, Mark mark, Coord coord, Rect plotArea) {
       _paintTexts(canvas, mark, coord, plotArea);
     case ContourMark():
       _paintContours(canvas, mark, coord, plotArea);
+    case Mark3D():
+      paint3DMarks(canvas, [mark], coord, plotArea);
   }
 }
 
@@ -68,7 +71,8 @@ ChartHit? hitTestMarks(
             closest = ChartHit(mark: mark, index: i ~/ 2, x: x, y: y);
           }
         }
-      case TextMark():
+      // See hitTest3DMarks: their depth decides.
+      case TextMark() || Mark3D():
         continue;
       case ContourMark(:final bandColors?):
         if (region != null) continue;
@@ -166,6 +170,15 @@ void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
         ..drawCircle(center, _highlightRadius, stroke..color = color);
     case TextMark():
       return;
+    // A ring around the point, of a scatter, a line or a surface.
+    case Mark3D():
+      final z = hit.z;
+      if (z == null) return;
+      final center = project3DPoint(coord, hit.x, hit.y, z, plotArea).pixel;
+      if (!center.isFinite) return;
+      canvas
+        ..drawCircle(center, _highlightRadius, Paint()..color = _white)
+        ..drawCircle(center, _highlightRadius, stroke..color = hit.color);
     // The lines around the region.
     case final ContourMark contour:
       final lines = contoursOf(contour).lines;

@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'cartesian_3d.dart';
 import 'cartesian_polar_morph.dart';
 import 'core.dart';
 import 'polar.dart';
@@ -25,6 +26,9 @@ final class Cartesian implements Coord {
   @override
   Coord? lerpTo(Coord other, double progress) {
     if (other is Polar) return CartesianPolarMorph(this, other, progress);
+    if (other is Cartesian3D) {
+      return Cartesian3DMorph.between(this, other, progress);
+    }
     if (other is! Cartesian) return null;
     final x = this.x.lerpTo(other.x, progress);
     final y = this.y.lerpTo(other.y, progress);
@@ -51,7 +55,7 @@ final class Cartesian implements Coord {
   }
 
   @override
-  Cartesian fitToData(DataRange? xRange, DataRange? yRange) =>
+  Cartesian fitToData(DataRange? xRange, DataRange? yRange, [DataRange? _]) =>
       Cartesian(x: x.fitToData(xRange), y: y.fitToData(yRange));
 
   @override

@@ -114,7 +114,12 @@ final class Polar implements Coord {
       (angle + math.pi) % (2 * math.pi) - math.pi;
 
   @override
-  Polar fitToData(DataRange? angleRange, DataRange? radiusRange) => Polar(
+  Polar fitToData(
+    DataRange? angleRange,
+    DataRange? radiusRange, [
+    DataRange? _,
+  ]) =>
+      Polar(
         angle: angle.fitToData(angleRange),
         radius: radius.fitToData(radiusRange),
         startAngle: startAngle,

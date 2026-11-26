@@ -180,7 +180,12 @@ final class Ternary implements Coord {
 
   /// The triangle shows the same mixes whatever the data.
   @override
-  Ternary fitToData(DataRange? rightPart, DataRange? topPart) => this;
+  Ternary fitToData(
+    DataRange? rightPart,
+    DataRange? topPart, [
+    DataRange? _,
+  ]) =>
+      this;
 
   @override
   bool operator ==(Object other) =>

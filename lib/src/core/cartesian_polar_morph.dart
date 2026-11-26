@@ -170,7 +170,11 @@ final class CartesianPolarMorph implements CoordMorph {
       : polar.panned(from, to, plotArea);
 
   @override
-  CartesianPolarMorph fitToData(DataRange? firstAxis, DataRange? secondAxis) =>
+  CartesianPolarMorph fitToData(
+    DataRange? firstAxis,
+    DataRange? secondAxis, [
+    DataRange? _,
+  ]) =>
       CartesianPolarMorph(
         cartesian.fitToData(firstAxis, secondAxis),
         polar.fitToData(firstAxis, secondAxis),

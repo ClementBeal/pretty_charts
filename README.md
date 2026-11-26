@@ -53,12 +53,15 @@ Column(children: [
   layers, and they stack in the same chart. Most layers take lists of values,
   or a list of your own objects with `.from(items, x: …, y: …)`.
 - **Coords** place the data: `Cartesian` (with linear, logarithmic, time or
-  category scales), `Polar`, `Ternary`. The same layers drawn in a `Polar`
-  instead of a `Cartesian` turn a line into a radar, a stacked bar into a pie.
+  category scales), `Polar`, `Ternary`, `Cartesian3D`. The same layers drawn
+  in a `Polar` instead of a `Cartesian` turn a line into a radar, a stacked
+  bar into a pie. A `Cartesian` is a `Cartesian3D` seen from above: going
+  from one to the other tilts the plot into its box, and a heatmap rises
+  into a surface.
 - **Every change is animated**: new data, new scales, another coord, the
   marks move to their new place.
 - With `interactive`, drag to pan, pinch or scroll to zoom, double-tap to go
-  back. With `tooltipBuilder` and `onSelected`, hover or tap the data.
+  back. In a `Cartesian3D`, dragging turns the camera around the box. With `tooltipBuilder` and `onSelected`, hover or tap the data.
 
 ## Available charts
 
@@ -73,6 +76,9 @@ Column(children: [
 | Ternary plot     | `PolygonLayer`, `ScatterLayer` | `Ternary`               |
 | Treemap          | `TreemapLayer`         | `Cartesian`                     |
 | Dependency wheel | `DependencyWheelLayer` | `Polar`                         |
-| Contour plot     | `ContourLayer`         | `Cartesian`                     |
+| Contour plot     | `ContourLayer`         | `Cartesian`, `Cartesian3D` (on the floor) |
+| Surface (3D)     | `SurfaceLayer`         | `Cartesian3D`, `Cartesian` (heatmap) |
+| 3D scatter       | `Scatter3DLayer`       | `Cartesian3D`                   |
+| 3D line          | `Line3DLayer`          | `Cartesian3D`                   |
 
 Texts can be written at data points with a `TextLayer`.

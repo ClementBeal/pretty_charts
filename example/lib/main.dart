@@ -8,7 +8,9 @@ import 'growth_screen.dart';
 import 'line_and_scatter_screen.dart';
 import 'monthly_weather_screen.dart';
 import 'pie_screen.dart';
+import 'scatter_3d_screen.dart';
 import 'soil_screen.dart';
+import 'surface_screen.dart';
 import 'treemap_screen.dart';
 
 void main() => runApp(const Example2App());
@@ -20,7 +22,7 @@ class Example2App extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Pretty Charts',
     home: DefaultTabController(
-      length: 10,
+      length: 12,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Pretty Charts'),
@@ -38,6 +40,8 @@ class Example2App extends StatelessWidget {
               Tab(text: 'Treemap'),
               Tab(text: 'Dependency wheel'),
               Tab(text: 'Contour'),
+              Tab(text: 'Surface 3D'),
+              Tab(text: 'Scatter 3D'),
             ],
           ),
         ),
@@ -55,6 +59,8 @@ class Example2App extends StatelessWidget {
             TreemapScreen(),
             DependencyWheelScreen(),
             ContourScreen(),
+            SurfaceScreen(),
+            Scatter3DScreen(),
           ],
         ),
       ),

@@ -24,7 +24,10 @@ import 'mark_morph.dart';
 ///   comes out of an old mark of the same color, or grows from nothing;
 /// - texts only turn into texts: those of two [TextMark]s with the same key
 ///   move from one to the other, each to the same text or else in order, the
-///   others growing from nothing or shrinking to it.
+///   others growing from nothing or shrinking to it;
+/// - marks with three values only turn into marks of the same kind with the
+///   same key and as many items; otherwise one fades out as the other fades
+///   in.
 final class MarksTransition {
   /// [seriesOf] gives the series of a mark from its key: the label of its
   /// layer.
@@ -55,24 +58,22 @@ final class MarksTransition {
       for (final mark in to)
         if (fromByKey[mark.key] case final partner?
             when (partner is TextMark) == (mark is TextMark) &&
-                (partner is ContourMark) == (mark is ContourMark))
+                (partner is ContourMark) == (mark is ContourMark) &&
+                (partner is Mark3D || mark is Mark3D
+                    ? partner.runtimeType == mark.runtimeType
+                    : true))
           mark: partner,
     };
     // The same series, under another key: temperatures and rainfalls of a
     // city.
     for (final mark in to) {
-      if (partners.containsKey(mark) ||
-          mark is TextMark ||
-          mark is ContourMark) {
-        continue;
-      }
+      if (partners.containsKey(mark) || !_morphsIntoOthers(mark)) continue;
       final series = seriesOf[mark.key];
       if (series == null) continue;
       final paired = partners.values.toSet();
       final partner = from.where(
         (old) =>
-            old is! TextMark &&
-            old is! ContourMark &&
+            _morphsIntoOthers(old) &&
             !paired.contains(old) &&
             seriesOf[old.key] == series,
       );
@@ -87,6 +88,7 @@ final class MarksTransition {
           switch ((mark, _sameColor(mark, to))) {
             (final TextMark text, _) => (text, _shrunk(text)),
             (final ContourMark contour, _) => (contour, _faded(contour)),
+            (final Mark3D mark3D, _) => (mark3D, mark3D.withOpacity(0)),
             (_, final into?) => absorbMark(mark, into),
             (_, null) => collapseMark(mark),
           },
@@ -101,9 +103,17 @@ final class MarksTransition {
               (_faded(contour), _faded(contour, opacity: 2)),
               (_faded(partner, opacity: 2), _faded(partner)),
             ],
+          // Another number of items: one fades out as the other fades in.
+          (final Mark3D mark3D, final Mark3D partner)
+              when !canLerpMarks(partner, mark3D) =>
+            [
+              (partner, partner.withOpacity(0)),
+              (mark3D.withOpacity(0), mark3D),
+            ],
           (_, final partner?) => [_pair(partner, mark)],
           (final TextMark text, null) => [(_shrunk(text), text)],
           (final ContourMark contour, null) => [(_faded(contour), contour)],
+          (final Mark3D mark3D, null) => [(mark3D.withOpacity(0), mark3D)],
           (_, null) => [
               _reversed(switch (_sameColor(mark, from)) {
                 final source? => absorbMark(mark, source),
@@ -133,13 +143,18 @@ final class MarksTransition {
 
   static (Mark, Mark) _reversed((Mark, Mark) step) => (step.$2, step.$1);
 
+  /// Whether [mark] can turn into a mark of another kind, through shapes:
+  /// not a text, a contour, nor a mark with three values.
+  static bool _morphsIntoOthers(Mark mark) =>
+      mark is! TextMark && mark is! ContourMark && mark is! Mark3D;
+
   /// Among [marks], the one whose color is closest to that of [mark], when
   /// close enough to be seen as the same series. Transparency does not count:
   /// measures are often a lighter shade of their line. Never a text.
   static Mark? _sameColor(Mark mark, List<Mark> marks) {
     marks = [
       for (final other in marks)
-        if (other is! TextMark && other is! ContourMark) other,
+        if (_morphsIntoOthers(other)) other,
     ];
     final color = colorOf(mark);
     double distance(Mark other) {
@@ -429,6 +444,14 @@ bool canLerpMarks(Mark from, Mark to) => switch ((from, to)) {
             start.levels.length == end.levels.length &&
             (start.bandColors == null) == (end.bandColors == null) &&
             (start.lineColors == null) == (end.lineColors == null),
+      (final Points3DMark start, final Points3DMark end) =>
+        start.positions.length == end.positions.length &&
+            (start.colors == null) == (end.colors == null),
+      (final Path3DMark start, final Path3DMark end) =>
+        start.points.length == end.points.length,
+      (final SurfaceMark start, final SurfaceMark end) =>
+        start.columns == end.columns &&
+            start.values.length == end.values.length,
       _ => false,
     };
 
@@ -529,6 +552,39 @@ Mark lerpMark(Mark from, Mark to, double progress) {
           end.colorAt,
           progress,
         ),
+      ),
+    (final Points3DMark start, final Points3DMark end) => Points3DMark(
+        key: end.key,
+        positions: _lerpCoordinates(start.positions, end.positions, progress),
+        color: Color.lerp(start.color, end.color, progress)!,
+        colors: _lerpColorList(start.colors, end.colors, progress),
+        radius: lerpDouble(start.radius, end.radius, progress)!,
+        opacity: lerpDouble(start.opacity, end.opacity, progress)!,
+      ),
+    (final Path3DMark start, final Path3DMark end) => Path3DMark(
+        key: end.key,
+        points: _lerpCoordinates(start.points, end.points, progress),
+        color: Color.lerp(start.color, end.color, progress)!,
+        strokeWidth: lerpDouble(start.strokeWidth, end.strokeWidth, progress)!,
+        opacity: lerpDouble(start.opacity, end.opacity, progress)!,
+      ),
+    (final SurfaceMark start, final SurfaceMark end) => SurfaceMark(
+        key: end.key,
+        values: identical(start.values, end.values)
+            ? end.values
+            : _lerpCoordinates(start.values, end.values, progress),
+        columns: end.columns,
+        x: start.x == end.x ? end.x : _lerpRange(start.x, end.x, progress),
+        y: start.y == end.y ? end.y : _lerpRange(start.y, end.y, progress),
+        colors: _lerpColorList(start.colors, end.colors, progress)!,
+        meshColor: switch ((start.meshColor, end.meshColor)) {
+          (final from?, final to?) => Color.lerp(from, to, progress),
+          (final from?, null) => Color.lerp(from, from.withAlpha(0), progress),
+          (null, final to?) => Color.lerp(to.withAlpha(0), to, progress),
+          (null, null) => null,
+        },
+        meshWidth: lerpDouble(start.meshWidth, end.meshWidth, progress)!,
+        opacity: lerpDouble(start.opacity, end.opacity, progress)!,
       ),
     _ => to,
   };

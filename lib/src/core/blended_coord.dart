@@ -70,10 +70,14 @@ final class BlendedCoord implements CoordMorph {
       this.to.panned(from, to, plotArea);
 
   @override
-  BlendedCoord fitToData(DataRange? firstAxis, DataRange? secondAxis) =>
+  BlendedCoord fitToData(
+    DataRange? firstAxis,
+    DataRange? secondAxis, [
+    DataRange? thirdAxis,
+  ]) =>
       BlendedCoord(
-        from.fitToData(firstAxis, secondAxis),
-        to.fitToData(firstAxis, secondAxis),
+        from.fitToData(firstAxis, secondAxis, thirdAxis),
+        to.fitToData(firstAxis, secondAxis, thirdAxis),
         progress,
       );
 }

@@ -105,9 +105,15 @@ abstract interface class Coord {
   /// around the center turns the chart.
   Coord panned(Offset from, Offset to, Rect plotArea);
 
-  /// This coord with its scales fitted to the data: [firstAxis] and
-  /// [secondAxis] are the ranges of the data along its axes.
-  Coord fitToData(DataRange? firstAxis, DataRange? secondAxis);
+  /// This coord with its scales fitted to the data: [firstAxis],
+  /// [secondAxis] and [thirdAxis] are the ranges of the data along its axes,
+  /// in their declaration order. Only a coord with three axes, like
+  /// `Cartesian3D`, has a third one: the others leave it out.
+  Coord fitToData(
+    DataRange? firstAxis,
+    DataRange? secondAxis, [
+    DataRange? thirdAxis,
+  ]);
 
   /// Where the marks are drawn within [plotArea], or null for all of it:
   /// a zoomed in ternary shows the data inside its triangle only.
@@ -117,6 +123,26 @@ abstract interface class Coord {
   /// screen. When false, the chart cuts segments into small pieces so that
   /// they follow the coord: in polar, a straight line becomes a spiral.
   bool get preservesStraightLines;
+}
+
+/// A coordinate system with three axes, seen through a camera: a data point
+/// has a depth as well as a pixel.
+///
+/// Marks with two values ([PathMark], [PointsMark]…) are drawn through
+/// [project], on the floor of the space: a contour plot under a surface.
+/// Marks with three values ([Mark3D]) are drawn through [project3D], the
+/// farthest first, so that the nearest hide them.
+abstract interface class Coord3D implements Coord {
+  /// Where the data point ([firstAxisValue], [secondAxisValue],
+  /// [thirdAxisValue]) is seen in [plotArea], and its depth: how far it is
+  /// from the camera, in pixels, from any origin. What has a greater depth
+  /// is behind.
+  ({Offset pixel, double depth}) project3D(
+    double firstAxisValue,
+    double secondAxisValue,
+    double thirdAxisValue,
+    Rect plotArea,
+  );
 }
 
 /// A coord on its way from [from] (progress 0) to [to] (progress 1), drawn
@@ -420,6 +446,161 @@ final class ContourMark extends Mark {
   final double opacity;
 }
 
+/// A mark with three values per point, x, y and z, for a [Coord3D].
+///
+/// The chart draws the items of all of them together, the farthest first,
+/// over the marks with two values: a point behind a surface is hidden by it,
+/// one in front of it hides it. In a coord with two axes, z is left out: the
+/// space is seen from above, as a plot of x and y.
+///
+/// A 3D mark never turns into a mark of another kind: it moves to a mark of
+/// the same kind with as many items and the same key, else fades out as the
+/// new one fades in.
+sealed class Mark3D extends Mark {
+  const Mark3D({required super.key, this.opacity = 1});
+
+  /// How much the mark shows, while it fades in or out: not at all at 0,
+  /// fully at 1.
+  final double opacity;
+
+  /// This mark showing as much as [opacity].
+  Mark3D withOpacity(double opacity);
+}
+
+/// Points in space: a 3D scatter.
+final class Points3DMark extends Mark3D {
+  const Points3DMark({
+    required super.key,
+    required this.positions,
+    required this.color,
+    this.colors,
+    this.radius = 4,
+    super.opacity,
+  });
+
+  /// Data coordinates, interleaved: `x0, y0, z0, x1, y1, z1, …`.
+  final Float64List positions;
+
+  /// The color of every point when [colors] is null.
+  final Color color;
+
+  /// One color per point, or null when they all have [color].
+  final List<Color>? colors;
+
+  /// In pixels, whatever the depth.
+  final double radius;
+
+  int get length => positions.length ~/ 3;
+
+  Color colorAt(int index) => colors?[index] ?? color;
+
+  @override
+  Points3DMark withOpacity(double opacity) => Points3DMark(
+        key: key,
+        positions: positions,
+        color: color,
+        colors: colors,
+        radius: radius,
+        opacity: opacity,
+      );
+}
+
+/// A line through points in space.
+final class Path3DMark extends Mark3D {
+  const Path3DMark({
+    required super.key,
+    required this.points,
+    required this.color,
+    this.strokeWidth = 2,
+    super.opacity,
+  });
+
+  /// Data coordinates, interleaved: `x0, y0, z0, x1, y1, z1, …`.
+  final Float64List points;
+
+  final Color color;
+
+  /// In pixels.
+  final double strokeWidth;
+
+  int get length => points.length ~/ 3;
+
+  @override
+  Path3DMark withOpacity(double opacity) => Path3DMark(
+        key: key,
+        points: points,
+        color: color,
+        strokeWidth: strokeWidth,
+        opacity: opacity,
+      );
+}
+
+/// A height at each point of a grid, as a surface over x and y: hills and
+/// valleys in space, lit from the upper left so that slopes show.
+///
+/// Seen from above, in a coord with two axes, it is a map of its colors: a
+/// heatmap.
+final class SurfaceMark extends Mark3D {
+  const SurfaceMark({
+    required super.key,
+    required this.values,
+    required this.columns,
+    required this.x,
+    required this.y,
+    required this.colors,
+    this.meshColor,
+    this.meshWidth = 0.5,
+    super.opacity,
+  });
+
+  /// The z of each point, row by row, [columns] values each, from the
+  /// bottom row. NaN where there is no value: the cells around it are left
+  /// out.
+  final Float64List values;
+
+  final int columns;
+
+  int get rows => columns == 0 ? 0 : values.length ~/ columns;
+
+  /// The range the grid covers along x, from its first column to its last.
+  final DataRange x;
+
+  /// The range the grid covers along y, from its first row to its last.
+  final DataRange y;
+
+  /// The color of each point, in the order of [values]. Between them, the
+  /// colors blend.
+  final List<Color> colors;
+
+  /// The color of the lines along the rows and columns of the grid, or null
+  /// for none.
+  final Color? meshColor;
+
+  /// In pixels.
+  final double meshWidth;
+
+  /// The x of the column [column].
+  double xAt(int column) =>
+      columns < 2 ? x.min : x.min + (x.max - x.min) * column / (columns - 1);
+
+  /// The y of the row [row].
+  double yAt(int row) =>
+      rows < 2 ? y.min : y.min + (y.max - y.min) * row / (rows - 1);
+
+  @override
+  SurfaceMark withOpacity(double opacity) => SurfaceMark(
+        key: key,
+        values: values,
+        columns: columns,
+        x: x,
+        y: y,
+        colors: colors,
+        meshColor: meshColor,
+        meshWidth: meshWidth,
+        opacity: opacity,
+      );
+}
+
 /// The color of the item [index] of [mark]: the bar or the shape of that
 /// index when they each have their own, the region of that index of a
 /// [ContourMark], else the color of [mark].
@@ -428,6 +609,8 @@ Color colorOfItem(Mark mark, int index) => switch (mark) {
       ShapesMark() => mark.colorAt(index),
       ContourMark(:final bandColors?) when index < bandColors.length =>
         bandColors[index],
+      Points3DMark() when index < mark.length => mark.colorAt(index),
+      SurfaceMark(:final colors) when index < colors.length => colors[index],
       _ => colorOf(mark),
     };
 
@@ -438,8 +621,12 @@ Color colorOf(Mark mark) => switch (mark) {
       PointsMark(:final color) ||
       RectsMark(:final color) ||
       ShapesMark(:final color) ||
-      TextMark(:final color) =>
+      TextMark(:final color) ||
+      Points3DMark(:final color) ||
+      Path3DMark(:final color) =>
         color,
+      SurfaceMark(:final colors) =>
+        colors.isEmpty ? const Color(0x00000000) : colors[colors.length ~/ 2],
       ContourMark(:final bandColors, :final lineColors) =>
         bandColors?.firstOrNull ??
             lineColors?.firstOrNull ??
@@ -447,13 +634,14 @@ Color colorOf(Mark mark) => switch (mark) {
     };
 
 /// A data item under the pointer: a point of a line or of a scatter, a bar,
-/// or a polygon.
+/// a polygon, or a point of a surface.
 final class ChartHit {
   const ChartHit({
     required this.mark,
     required this.index,
     required this.x,
     required this.y,
+    this.z,
     this.item,
   });
 
@@ -464,7 +652,8 @@ final class ChartHit {
   Object get layerKey => mark.key;
 
   /// The position of the item in its layer: the index of the point in `x`
-  /// and `y`, or of the bar; 0 for a polygon.
+  /// and `y`, or of the bar; 0 for a polygon; for a surface, the index of
+  /// the point of its grid, row by row from the bottom.
   final int index;
 
   /// The data values of the point, of the middle of the top of the bar, or
@@ -472,6 +661,9 @@ final class ChartHit {
   /// A date is in milliseconds: `TimeScale.dateOf(hit.x)` gives it back.
   final double x;
   final double y;
+
+  /// The z of the point, for an item of a [Mark3D]; null for the others.
+  final double? z;
 
   /// The object the item comes from, when its layer keeps it: with
   /// `LineLayer.from(measures, …)`, the measure.
@@ -485,13 +677,15 @@ final class ChartHit {
       identical(other.mark, mark) &&
       other.index == index &&
       other.x == x &&
-      other.y == y;
+      other.y == y &&
+      other.z == z;
 
   @override
-  int get hashCode => Object.hash(identityHashCode(mark), index, x, y);
+  int get hashCode => Object.hash(identityHashCode(mark), index, x, y, z);
 
   @override
-  String toString() => 'ChartHit(${mark.key}, #$index, x: $x, y: $y)';
+  String toString() => 'ChartHit(${mark.key}, #$index, x: $x, y: $y'
+      '${z == null ? '' : ', z: $z'})';
 }
 
 /// Turns data into marks. A line chart and a scatter chart are two layers;

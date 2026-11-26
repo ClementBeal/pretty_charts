@@ -23,13 +23,16 @@ ShapesMorph morphMarks(Mark from, Mark to) {
   if (from is PathMark && to is PathMark) {
     // Two lines: one piece each.
     return _morphPairs(from, to, [
-      (_Item.line(from.points), _Item.line(to.points)),
+      (
+        _Item.line(from.points, stroke: from.strokeWidth),
+        _Item.line(to.points, stroke: to.strokeWidth),
+      ),
     ]);
   }
   if (from is PathMark) {
     final items = _itemsOf(to);
     if (items.isEmpty) return collapseMark(from);
-    final pieces = _cut(from.points, items);
+    final pieces = _cut(from, items);
     return _morphPairs(from, to, [
       for (var i = 0; i < items.length; i++) (pieces[i], items[i]),
     ]);
@@ -67,7 +70,7 @@ ShapesMorph absorbMark(Mark mark, Mark into) {
   final targets = _itemsOf(into);
   if (targets.isEmpty) return collapseMark(mark);
   final sources = switch (mark) {
-    PathMark(:final points) => _cut(points, targets),
+    final PathMark line => _cut(line, targets),
     _ => _itemsOf(mark),
   };
   final pairs = [
@@ -75,22 +78,16 @@ ShapesMorph absorbMark(Mark mark, Mark into) {
       (source, _Item.point(_closest(targets, source.x).anchor)),
   ];
   final (start, end) = _morphPairs(mark, into, pairs);
-  return (
-    start,
-    ShapesMark(
-      key: mark.key,
-      shapes: end.shapes,
-      color: end.color,
-      strokeWidth: 0,
-    ),
-  );
+  return (start, _reversed(end, mark.key));
 }
 
 /// [mark] disappearing where it is: points shrink, bars drop to their
 /// bottom, a line thins out. Read backwards, [mark] grows out of nothing.
 ShapesMorph collapseMark(Mark mark) {
   final items = switch (mark) {
-    PathMark(:final points) when points.length >= 2 => [_Item.line(points)],
+    PathMark(:final points, :final strokeWidth) when points.length >= 2 => [
+        _Item.line(points, stroke: strokeWidth),
+      ],
     PathMark() => <_Item>[],
     _ => _itemsOf(mark),
   };
@@ -107,23 +104,24 @@ ShapesMorph collapseMark(Mark mark) {
           ),
       ],
       color: start.color,
-      strokeWidth: 0,
+      strokeWidths: Float64List(items.length),
     ),
   );
 }
 
 /// One item of a mark as a shape: its [top] from left to right, its [bottom]
-/// from right to left. Its [x] places it along the x axis, its [anchor] is
-/// where it is absorbed.
+/// from right to left, its outline [stroke] pixels thick. Its [x] places it
+/// along the x axis, its [anchor] is where it is absorbed.
 final class _Item {
-  _Item(this.top, this.bottom)
+  _Item(this.top, this.bottom, {this.stroke = 0})
       : x = top.fold(0.0, (sum, point) => sum + point.dx) / top.length,
         anchor = top.length.isOdd
             ? top[top.length ~/ 2]
             : (top[top.length ~/ 2 - 1] + top[top.length ~/ 2]) / 2;
 
-  /// A point: a shape with no size.
-  _Item.point(Offset point) : this([point], [point]);
+  /// A point: a shape with no size, drawn as a disc [stroke] pixels wide.
+  _Item.point(Offset point, {double stroke = 0})
+      : this([point], [point], stroke: stroke);
 
   /// A bar from its two opposite corners.
   _Item.bar(double left, double bottom, double right, double top)
@@ -134,11 +132,16 @@ final class _Item {
 
   /// A line, or a piece of one, of at least one point: a shape with no area,
   /// its bottom going back along its top.
-  _Item.line(Float64List points)
-      : this(_offsets(points), _offsets(points).reversed.toList());
+  _Item.line(Float64List points, {required double stroke})
+      : this(
+          _offsets(points),
+          _offsets(points).reversed.toList(),
+          stroke: stroke,
+        );
 
   final List<Offset> top;
   final List<Offset> bottom;
+  final double stroke;
   final double x;
   final Offset anchor;
 }
@@ -154,34 +157,42 @@ List<_Item> _itemsOf(Mark mark) {
   final items = switch (mark) {
     PointsMark(:final positions) => [
         for (var i = 0; i + 1 < positions.length; i += 2)
-          _Item.point(Offset(positions[i], positions[i + 1])),
+          _Item.point(
+            Offset(positions[i], positions[i + 1]),
+            stroke: mark.radiusAt(i ~/ 2) * 2,
+          ),
       ],
     RectsMark(:final corners) => [
         for (var i = 0; i + 3 < corners.length; i += 4)
           _Item.bar(corners[i], corners[i + 1], corners[i + 2], corners[i + 3]),
       ],
-    ShapesMark(:final shapes) => [
-        for (final shape in shapes)
+    ShapesMark(:final shapes, :final strokeWidths) => [
+        for (final (i, shape) in shapes.indexed)
           if (_offsets(shape) case final ring when ring.length >= 2)
             _Item(
               ring.sublist(0, ring.length ~/ 2),
               ring.sublist(ring.length ~/ 2),
+              stroke: strokeWidths[i],
             ),
       ],
     // Its points, to be absorbed by.
-    PathMark(:final points) => [
-        for (final point in _offsets(points)) _Item.point(point),
+    PathMark(:final points, :final strokeWidth) => [
+        for (final point in _offsets(points))
+          _Item.point(point, stroke: strokeWidth),
       ],
   };
   return items..sort((a, b) => a.x.compareTo(b.x));
 }
 
-/// [points], a line, cut into one piece per item of [items] (ordered along
-/// x): at the middle between two items along x when the line goes from left
-/// to right, in pieces of as many points otherwise.
-List<_Item> _cut(Float64List points, List<_Item> items) {
-  final line = _offsets(points);
-  if (line.isEmpty) return [for (final _ in items) _Item.point(Offset.zero)];
+/// [path] cut into one piece per item of [items] (ordered along x): at the
+/// middle between two items along x when the line goes from left to right,
+/// in pieces of as many points otherwise.
+List<_Item> _cut(PathMark path, List<_Item> items) {
+  final line = _offsets(path.points);
+  final stroke = path.strokeWidth;
+  if (line.isEmpty) {
+    return [for (final _ in items) _Item.point(Offset.zero, stroke: stroke)];
+  }
   final increasing = [
     for (var i = 1; i < line.length; i++) line[i].dx >= line[i - 1].dx,
   ].every((increases) => increases);
@@ -220,7 +231,8 @@ List<_Item> _cut(Float64List points, List<_Item> items) {
     pieces.add([line.last]);
   }
   return [
-    for (final piece in pieces) _Item(piece, piece.reversed.toList()),
+    for (final piece in pieces)
+      _Item(piece, piece.reversed.toList(), stroke: stroke),
   ];
 }
 
@@ -232,7 +244,11 @@ ShapesMorph _morphPairs(
 ) {
   final starts = <Float64List>[];
   final ends = <Float64List>[];
-  for (final (start, end) in pairs) {
+  final startStrokes = Float64List(pairs.length);
+  final endStrokes = Float64List(pairs.length);
+  for (final (i, (start, end)) in pairs.indexed) {
+    startStrokes[i] = start.stroke;
+    endStrokes[i] = end.stroke;
     // As many points on both sides, on the top and on the bottom: the top
     // of one goes to the top of the other.
     final count = math.max(
@@ -247,13 +263,13 @@ ShapesMorph _morphPairs(
       key: from.key,
       shapes: starts,
       color: colorOf(from),
-      strokeWidth: _strokeOf(from),
+      strokeWidths: startStrokes,
     ),
     ShapesMark(
       key: to.key,
       shapes: ends,
       color: colorOf(to),
-      strokeWidth: _strokeOf(to),
+      strokeWidths: endStrokes,
     ),
   );
 }
@@ -275,28 +291,20 @@ ShapesMark _shapesOf(Mark mark, List<_Item> items) => ShapesMark(
       key: mark.key,
       shapes: [for (final item in items) _ring(item.top, item.bottom)],
       color: colorOf(mark),
-      strokeWidth: _strokeOf(mark),
+      strokeWidths:
+          Float64List.fromList([for (final item in items) item.stroke]),
     );
 
-/// [mark], whose shapes came out of a morph from [to] to [mark] reversed,
-/// under its own [key].
+/// [mark] under [key]: the end of a morph read backwards, or of [mark]
+/// absorbed by another mark, keeps the key of the mark it stands for.
 ShapesMark _reversed(ShapesMark mark, Object key) => ShapesMark(
       key: key,
       shapes: mark.shapes,
       color: mark.color,
-      strokeWidth: mark.strokeWidth,
+      strokeWidths: mark.strokeWidths,
     );
 
 _Item _closest(List<_Item> items, double x) => items.reduce(
       (closest, item) =>
           (item.x - x).abs() < (closest.x - x).abs() ? item : closest,
     );
-
-/// How thick the outline of its shapes is: a line its width, a point its
-/// diameter, a bar none.
-double _strokeOf(Mark mark) => switch (mark) {
-      PathMark(:final strokeWidth) => strokeWidth,
-      PointsMark(:final radius) => radius * 2,
-      RectsMark() => 0,
-      ShapesMark(:final strokeWidth) => strokeWidth,
-    };

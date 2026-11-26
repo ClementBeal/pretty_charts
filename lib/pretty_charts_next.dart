@@ -4,6 +4,7 @@ library;
 
 export 'src/core/axis_labels.dart' show TickFormat;
 export 'src/core/bar_layer.dart';
+export 'src/core/bubble_layer.dart';
 export 'src/core/blended_coord.dart';
 export 'src/core/cartesian.dart';
 export 'src/core/cartesian_axis.dart';

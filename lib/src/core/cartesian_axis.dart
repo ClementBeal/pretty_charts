@@ -126,6 +126,7 @@ final class CartesianAxis extends ChartAxis {
       ],
       coord,
       plotArea,
+      betweenScales: !fading && shown.length > 1,
     );
     if (fading) canvas.restore();
   }
@@ -136,39 +137,38 @@ final class CartesianAxis extends ChartAxis {
   /// the x axis curls into a circle and its grid lines become spokes.
   ///
   /// Between two Cartesians whose scales cannot be interpolated (linear and
-  /// logarithmic), it stays one axis: the ticks of both scales move with the
-  /// data, and their labels share the room, those of the scale with the most
-  /// [weight] first. As the new scale takes over, its labels take the place
-  /// of the old ones.
+  /// logarithmic), it stays one axis on the edge of the plot
+  /// ([betweenScales]): the ticks of both scales move with the data, and
+  /// their labels share the room, those of the scale with the most [weight]
+  /// first. As the new scale takes over, its labels take the place of the old
+  /// ones.
   void _paint(
     Canvas canvas,
     List<({Cartesian cartesian, double weight})> shown,
     Coord coord,
-    Rect plotArea,
-  ) {
+    Rect plotArea, {
+    required bool betweenScales,
+  }) {
     final byWeight = [...shown]..sort((a, b) => b.weight.compareTo(a.weight));
-    final frame = _frame(
-      [for (final (:cartesian, weight: _) in byWeight) cartesian],
-      coord,
-      plotArea,
-    );
-    if (frame == null) return;
+    final place = betweenScales
+        ? _placeBetweenScales(byWeight, plotArea)
+        : _placeThrough(
+            [for (final (:cartesian, weight: _) in byWeight) cartesian],
+            coord,
+            plotArea,
+          );
+    if (place == null) return;
     final labelCanvas = LabelCanvas(canvas);
     final linePaint = Paint()
       ..color = axisColor
       ..strokeWidth = 1
       ..style = PaintingStyle.stroke;
 
-    Offset pixel(double alongValue, double acrossValue) {
-      final (first, second) = _point(alongValue, acrossValue);
-      return coord.project(first, second, plotArea);
-    }
-
     // Away from the plot, across the axis: down for the bottom axis.
-    Offset outwardAt(double alongValue) =>
+    Offset outwardAt(double alongValue, [Cartesian? owner]) =>
         directionBetween(
-          pixel(alongValue, frame.inside),
-          pixel(alongValue, frame.at),
+          place.pixel(alongValue, _nudge, owner),
+          place.pixel(alongValue, 0, owner),
         ) ??
         _outward;
 
@@ -176,6 +176,7 @@ final class CartesianAxis extends ChartAxis {
       for (final (:cartesian, :weight) in byWeight)
         if (_scale(cartesian).ticks(tickCount) case final ticks)
           (
+            cartesian: cartesian,
             ticks: ticks,
             labels: _layoutLabels(cartesian, ticks),
             weight: weight,
@@ -190,17 +191,17 @@ final class CartesianAxis extends ChartAxis {
       // smoothly from one to the other. They reach further across a vertical
       // axis, where their width is across it, than across a horizontal one.
       var (widest, tallest) = (0.0, 0.0);
-      for (final (ticks: _, :labels, :weight) in scales) {
+      for (final (cartesian: _, ticks: _, :labels, :weight) in scales) {
         final largest = _largest(labels);
         widest += weight * largest.widest;
         tallest += weight * largest.tallest;
       }
-      final middle = frame.along.denormalize(0.5);
-      final anchor = pixel(middle, frame.at);
+      final middle = place.along.denormalize(0.5);
+      final anchor = place.pixel(middle, 0);
       final outward = outwardAt(middle);
       final alongAxis = directionBetween(
             anchor,
-            pixel(frame.along.denormalize(0.5 + _nudge), frame.at),
+            place.pixel(place.along.denormalize(0.5 + _nudge), 0),
           ) ??
           _alongAxis;
       final labelsDepth =
@@ -220,14 +221,14 @@ final class CartesianAxis extends ChartAxis {
       title.dispose();
     }
 
-    for (final (:ticks, :labels, :weight) in scales) {
+    for (final (:cartesian, :ticks, :labels, :weight) in scales) {
       final gridPaint = Paint()
         ..color = gridColor.withValues(alpha: weight)
         ..strokeWidth = 1
         ..style = PaintingStyle.stroke;
 
       for (var i = 0; i < ticks.length; i++) {
-        final anchor = pixel(ticks[i], frame.at);
+        final anchor = place.pixel(ticks[i], 0, cartesian);
         // Beyond the end of the axis, like a tick of a linear scale above the
         // top of the logarithmic one it is morphing into, or with no place.
         if (!plotArea.inflate(_onEdge).contains(anchor)) continue;
@@ -235,18 +236,10 @@ final class CartesianAxis extends ChartAxis {
           canvas
             ..save()
             ..clipRect(plotArea.inflate(_onEdge))
-            ..drawPath(
-              projectLine(
-                coord,
-                plotArea,
-                _point(ticks[i], frame.at),
-                _point(ticks[i], frame.far),
-              ),
-              gridPaint,
-            )
+            ..drawPath(place.gridLine(ticks[i], cartesian), gridPaint)
             ..restore();
         }
-        final outward = outwardAt(ticks[i]);
+        final outward = outwardAt(ticks[i], cartesian);
         final painted = labelCanvas.paintBeside(
           labels[i],
           anchor + outward * (_tickLength + _labelGap),
@@ -263,36 +256,21 @@ final class CartesianAxis extends ChartAxis {
     canvas
       ..save()
       ..clipRect(plotArea.inflate(_onEdge))
-      ..drawPath(
-        projectLine(
-          coord,
-          plotArea,
-          _point(frame.start, frame.at),
-          _point(frame.end, frame.at),
-        ),
-        linePaint,
-      )
+      ..drawPath(place.line, linePaint)
       ..restore();
   }
 
-  /// Where the axis lies, as data values: from [start] to [end] along it, at
-  /// [at] on the other scale. [inside] is a little inside the plot, [far] the
-  /// opposite edge, where the grid ends. [along] is the scale of the axis the
-  /// title is in the middle of.
-  ///
-  /// The edge is that of the first of [cartesians] whose edge can be placed in
-  /// [coord]: during a morph from a linear scale to a logarithmic one, 0 has
-  /// no place, and the axis lies along the edge of the logarithmic one. The
-  /// ends and the opposite edge are the furthest of all: one scale may end
-  /// before the plot does, the other one after.
-  ({
-    Scale along,
-    double start,
-    double end,
-    double at,
-    double inside,
-    double far,
-  })? _frame(List<Cartesian> cartesians, Coord coord, Rect plotArea) {
+  /// Where the axis lies through [coord]: on the edge of the first of
+  /// [cartesians] whose edge can be placed in [coord]. During a morph from a
+  /// linear scale to a logarithmic one, 0 has no place, and the axis lies
+  /// along the edge of the logarithmic one. The ends of the axis and the
+  /// opposite edge, where the grid ends, are the furthest of all: one scale
+  /// may end before the plot does, the other one after.
+  _Place? _placeThrough(
+    List<Cartesian> cartesians,
+    Coord coord,
+    Rect plotArea,
+  ) {
     Offset pixel(double alongValue, double acrossValue) {
       final (first, second) = _point(alongValue, acrossValue);
       return coord.project(first, second, plotArea);
@@ -321,17 +299,91 @@ final class CartesianAxis extends ChartAxis {
       ];
       final atPixel = pixel(middle, at);
       double distanceTo(double far) => (pixel(middle, far) - atPixel).distance;
+      final far = fars.reduce((a, b) => distanceTo(a) >= distanceTo(b) ? a : b);
 
       return (
         along: along,
-        start: ends.first,
-        end: ends.last,
-        at: at,
-        inside: across.denormalize(_nudge),
-        far: fars.reduce((a, b) => distanceTo(a) >= distanceTo(b) ? a : b),
+        pixel: (alongValue, position, [_]) =>
+            pixel(alongValue, across.denormalize(position)),
+        gridLine: (alongValue, [_]) => projectLine(
+              coord,
+              plotArea,
+              _point(alongValue, at),
+              _point(alongValue, far),
+            ),
+        line: projectLine(
+          coord,
+          plotArea,
+          _point(ends.first, at),
+          _point(ends.last, at),
+        ),
       );
     }
     return null;
+  }
+
+  /// Where the axis lies between Cartesians whose scales cannot be
+  /// interpolated, [shown] blended by their weights like the marks are.
+  ///
+  /// Each Cartesian puts the axis on the edge of the plot, at the start of
+  /// its own scale: the blend of where they put a point of the axis keeps it
+  /// there. Not the blend of where they put one value: the start of a linear
+  /// scale may be below 0, where a logarithmic one has no place, and the
+  /// start of the logarithmic one well inside the linear one.
+  ///
+  /// A tick of one scale that another cannot place, like 0 on a log scale,
+  /// stays where its own Cartesian, its owner, puts it: it fades in or out
+  /// there with its scale, as a tick of the other scale moves onto it.
+  _Place _placeBetweenScales(
+    List<({Cartesian cartesian, double weight})> shown,
+    Rect plotArea,
+  ) {
+    Offset placeIn(Cartesian cartesian, double alongValue, double position) {
+      final (first, second) = _point(
+        alongValue,
+        _acrossScale(cartesian).denormalize(position),
+      );
+      return cartesian.project(first, second, plotArea);
+    }
+
+    Offset pixel(double alongValue, double position, [Cartesian? owner]) {
+      var pixel = Offset.zero;
+      for (final (:cartesian, :weight) in shown) {
+        if (weight == 0) continue;
+        pixel += placeIn(cartesian, alongValue, position) * weight;
+      }
+      return pixel.isFinite || owner == null
+          ? pixel
+          : placeIn(owner, alongValue, position);
+    }
+
+    final path = Path();
+    switch (side) {
+      case CartesianAxisSide.bottom:
+        path
+          ..moveTo(plotArea.left, plotArea.bottom)
+          ..lineTo(plotArea.right, plotArea.bottom);
+      case CartesianAxisSide.left:
+        path
+          ..moveTo(plotArea.left, plotArea.top)
+          ..lineTo(plotArea.left, plotArea.bottom);
+    }
+
+    return (
+      along: _scale(shown.first.cartesian),
+      pixel: pixel,
+      // Cartesians keep lines straight, and so does their blend.
+      gridLine: (alongValue, [owner]) {
+        final (start, end) = (
+          pixel(alongValue, 0, owner),
+          pixel(alongValue, 1, owner),
+        );
+        return Path()
+          ..moveTo(start.dx, start.dy)
+          ..lineTo(end.dx, end.dy);
+      },
+      line: path,
+    );
   }
 
   /// A step along a scale, as a fraction of it, to tell which way it goes on
@@ -385,3 +437,16 @@ final class CartesianAxis extends ChartAxis {
         tallest: labels.fold(0.0, (height, l) => math.max(height, l.height)),
       );
 }
+
+/// Where a [CartesianAxis] lies on screen. [pixel] places a point of it:
+/// [along] the axis, and across it as a position between 0 (on the axis)
+/// and 1 (the opposite edge of the plot). [gridLine] goes across the plot
+/// from a value along the axis, [line] is the axis itself. Given the
+/// Cartesian whose tick the value is, they place it even where the coord
+/// cannot.
+typedef _Place = ({
+  Scale along,
+  Offset Function(double alongValue, double position, [Cartesian? owner]) pixel,
+  Path Function(double alongValue, [Cartesian? owner]) gridLine,
+  Path line,
+});

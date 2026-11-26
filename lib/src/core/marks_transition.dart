@@ -178,6 +178,9 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         positions: _lerpCoordinates(start.positions, end.positions, progress),
         color: Color.lerp(start.color, end.color, progress)!,
         radius: lerpDouble(start.radius, end.radius, progress)!,
+        radii: start.radii == null && end.radii == null
+            ? null
+            : _lerpCoordinates(_radiiOf(start), _radiiOf(end), progress),
       ),
     (final PathMark start, final PathMark end) => PathMark(
         key: end.key,
@@ -197,10 +200,18 @@ Mark lerpMark(Mark from, Mark to, double progress) {
             _lerpCoordinates(start.shapes[i], end.shapes[i], progress),
         ],
         color: Color.lerp(start.color, end.color, progress)!,
-        strokeWidth: lerpDouble(start.strokeWidth, end.strokeWidth, progress)!,
+        strokeWidths:
+            _lerpCoordinates(start.strokeWidths, end.strokeWidths, progress),
       ),
     _ => to,
   };
+}
+
+/// The radius of each point of [mark].
+Float64List _radiiOf(PointsMark mark) {
+  if (mark.radii case final radii?) return radii;
+  final count = mark.positions.length ~/ 2;
+  return Float64List(count)..fillRange(0, count, mark.radius);
 }
 
 Float64List _lerpCoordinates(

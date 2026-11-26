@@ -122,7 +122,7 @@ void main() {
       final removed = halfway.first as ShapesMark;
       // Not faded: smaller.
       expect(removed.color, black);
-      expect(removed.strokeWidth, 4);
+      expect(removed.strokeWidths, [4]);
       expect(removed.shapes.single, [0, 0, 0, 0]);
     });
 
@@ -137,8 +137,8 @@ void main() {
       final start = transition.at(0).single as ShapesMark;
       final halfway = transition.at(0.5).single as ShapesMark;
 
-      expect(start.strokeWidth, 0);
-      expect(halfway.strokeWidth, 4);
+      expect(start.strokeWidths, [0]);
+      expect(halfway.strokeWidths, [4]);
       expect(halfway.color, black);
       expect(halfway.shapes.single, [1, 1, 1, 1]);
     });
@@ -194,14 +194,14 @@ void main() {
 
       // Cut at x = 1, between the bars: each piece goes along the line, and
       // back, with no area.
-      expect(start.strokeWidth, 3);
+      expect(start.strokeWidths, [3, 3]);
       expect(start.shapes, [
         [0, 10, 1, 10, 1, 10, 0, 10],
         [1, 10, 2, 20, 2, 20, 1, 10],
       ]);
       // The top of each piece moves to the top of its bar, its bottom to the
       // bottom of the bar, as the outline thins.
-      expect(halfway.strokeWidth, 1.5);
+      expect(halfway.strokeWidths, [1.5, 1.5]);
       expect(halfway.shapes.first, [
         0.15, 30, 0.85, 30, //
         0.85, 5, 0.15, 5,
@@ -232,7 +232,7 @@ void main() {
       expect(end.shapes[0][1], closeTo(50, 0.1));
       expect(end.shapes[1][0], closeTo(1.5, 0.01));
       expect(end.shapes[1][1], closeTo(80, 0.1));
-      expect(end.strokeWidth, closeTo(0, 0.01));
+      expect(end.strokeWidths, everyElement(closeTo(0, 0.01)));
     });
 
     test('returns the new marks themselves once finished', () {

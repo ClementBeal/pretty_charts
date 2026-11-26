@@ -22,8 +22,9 @@ void paintMark(Canvas canvas, Mark mark, Coord coord, Rect plotArea) {
 }
 
 /// The data item of [marks] closest to [position], within [maxDistance]
-/// pixels, or null. Being inside a bar counts as a distance of 0. Marks drawn
-/// last are on top, so they win a tie.
+/// pixels of its edge, or null. Being inside a bar or a point counts as a
+/// distance of 0: inside several bubbles, the smallest wins, being on top.
+/// Marks drawn last are on top, so they win a tie.
 ChartHit? hitTestMarks(
   List<Mark> marks,
   Offset position,
@@ -33,15 +34,24 @@ ChartHit? hitTestMarks(
 }) {
   ChartHit? closest;
   var closestDistance = maxDistance;
+  var closestRadius = double.infinity;
   for (final mark in marks.reversed) {
     switch (mark) {
       case PathMark(points: final coordinates) ||
             PointsMark(positions: final coordinates):
         for (var i = 0; i < coordinates.length; i += 2) {
           final (x, y) = (coordinates[i], coordinates[i + 1]);
-          final distance = (coord.project(x, y, plotArea) - position).distance;
-          if (distance < closestDistance) {
+          final radius = mark is PointsMark ? mark.radiusAt(i ~/ 2) : 0.0;
+          final distance = math.max(
+            0.0,
+            (coord.project(x, y, plotArea) - position).distance - radius,
+          );
+          if (distance < closestDistance ||
+              (distance == 0 &&
+                  closestDistance == 0 &&
+                  radius < closestRadius)) {
             closestDistance = distance;
+            closestRadius = radius;
             closest = ChartHit(mark: mark, index: i ~/ 2, x: x, y: y);
           }
         }
@@ -72,6 +82,16 @@ void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
     ..style = PaintingStyle.stroke
     ..strokeWidth = 2.5;
   switch (hit.mark) {
+    // A bubble: an outline around it, darker than it, like around a bar.
+    case final PointsMark points
+        when points.radiusAt(hit.index) >= _highlightRadius:
+      final center = coord.project(hit.x, hit.y, plotArea);
+      if (!center.isFinite) return;
+      canvas.drawCircle(
+        center,
+        points.radiusAt(hit.index),
+        stroke..color = Color.lerp(points.color, _black, 0.4)!,
+      );
     case PathMark(:final color) || PointsMark(:final color):
       final center = coord.project(hit.x, hit.y, plotArea);
       if (!center.isFinite) return;
@@ -157,14 +177,20 @@ Path? _rectPath(Float64List corners, int start, Coord coord, Rect plotArea) {
   return path.path..close();
 }
 
-/// All the shapes of [mark] as one filled path and one outline, in two draw
-/// calls: where shapes overlap, as bars splitting apart, they look like one.
+/// All the shapes of [mark] as one filled path and one outline per outline
+/// width, in as few draw calls: where shapes overlap, as bars splitting apart,
+/// they look like one.
 void _paintShapes(Canvas canvas, ShapesMark mark, Coord coord, Rect plotArea) {
   final fill = _GappedPath(coord, plotArea);
-  final outline = _GappedPath(coord, plotArea);
-  for (final shape in mark.shapes) {
+  final outlines = <double, _GappedPath>{};
+  for (final (i, shape) in mark.shapes.indexed) {
     if (shape.isEmpty) continue;
-    for (final path in [fill, outline]) {
+    final width = mark.strokeWidths[i];
+    for (final path in [
+      fill,
+      if (width > 0)
+        outlines.putIfAbsent(width, () => _GappedPath(coord, plotArea)),
+    ]) {
       path.moveTo(shape[0], shape[1]);
       for (var i = 2; i < shape.length; i += 2) {
         path.segment(shape[i - 2], shape[i - 1], shape[i], shape[i + 1]);
@@ -182,13 +208,13 @@ void _paintShapes(Canvas canvas, ShapesMark mark, Coord coord, Rect plotArea) {
   }
 
   canvas.drawPath(fill.path, Paint()..color = mark.color);
-  if (mark.strokeWidth > 0) {
+  for (final MapEntry(key: width, value: outline) in outlines.entries) {
     canvas.drawPath(
       outline.path,
       Paint()
         ..style = PaintingStyle.stroke
         ..color = mark.color
-        ..strokeWidth = mark.strokeWidth
+        ..strokeWidth = width
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round,
     );
@@ -196,6 +222,7 @@ void _paintShapes(Canvas canvas, ShapesMark mark, Coord coord, Rect plotArea) {
 }
 
 void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
+  if (mark.radii != null) return _paintBubbles(canvas, mark, coord, plotArea);
   final positions = mark.positions;
   final screenPositions = Float32List(positions.length);
   var written = 0;
@@ -218,6 +245,20 @@ void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
       ..strokeWidth = mark.radius * 2
       ..strokeCap = StrokeCap.round,
   );
+}
+
+/// Points of different sizes, one disc each: the largest first, so that none
+/// hides a smaller one.
+void _paintBubbles(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
+  final positions = mark.positions;
+  final order = List.generate(positions.length ~/ 2, (i) => i)
+    ..sort((a, b) => mark.radiusAt(b).compareTo(mark.radiusAt(a)));
+  final paint = Paint()..color = mark.color;
+  for (final i in order) {
+    final center =
+        coord.project(positions[i * 2], positions[i * 2 + 1], plotArea);
+    if (center.isFinite) canvas.drawCircle(center, mark.radiusAt(i), paint);
+  }
 }
 
 /// The line from [from] to [to], two data points, drawn through [coord]: what

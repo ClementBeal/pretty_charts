@@ -186,6 +186,7 @@ final class PointsMark extends Mark {
     required this.positions,
     required this.color,
     this.radius = 4,
+    this.radii,
   });
 
   /// Data coordinates, interleaved: `x0, y0, x1, y1, …`.
@@ -196,8 +197,14 @@ final class PointsMark extends Mark {
 
   final Color color;
 
-  /// In pixels.
+  /// In pixels, for every point when [radii] is null.
   final double radius;
+
+  /// One radius per point, in pixels, or null when they all have [radius]:
+  /// bubbles.
+  final Float64List? radii;
+
+  double radiusAt(int index) => radii?[index] ?? radius;
 }
 
 /// Filled rectangles: bars.
@@ -234,7 +241,7 @@ final class ShapesMark extends Mark {
     required super.key,
     required this.shapes,
     required this.color,
-    this.strokeWidth = 0,
+    required this.strokeWidths,
   });
 
   /// Each shape as the data points around it, interleaved: `x0, y0, x1, y1,
@@ -244,9 +251,10 @@ final class ShapesMark extends Mark {
 
   final Color color;
 
-  /// The outline, in pixels: none on a bar, the width of a line, the
-  /// diameter of a point.
-  final double strokeWidth;
+  /// The outline of each shape, in pixels: none on a bar, the width of a
+  /// line, the diameter of a point. One per shape, so that bubbles keep their
+  /// sizes.
+  final Float64List strokeWidths;
 }
 
 /// The color [mark] is drawn in.

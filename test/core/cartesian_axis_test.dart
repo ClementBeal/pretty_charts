@@ -34,6 +34,62 @@ void main() {
     );
   });
 
+  test('stays on the edge of the plot between log and linear', () {
+    // Incomes: the log scale starts at 1000, the linear one, with its margin,
+    // at -20000, where 1000 is well inside the plot.
+    const log = Cartesian(x: LogScale(1000, 100000), y: LinearScale(0, 100));
+    const linear =
+        Cartesian(x: LinearScale(-20000, 120000), y: LinearScale(0, 100));
+    const plotArea = Rect.fromLTWH(50, 0, 200, 100);
+
+    // Up to the very end, where the start of the linear scale is a value
+    // the log scale puts thousands of times its length away.
+    for (final progress in [0.1, 0.5, 0.9, 0.999, 0.99999]) {
+      final canvas = TestRecordingCanvas();
+      const CartesianAxis.left()
+          .paint(canvas, BlendedCoord(log, linear, progress), plotArea);
+
+      final tickStarts = [
+        for (final invocation in canvas.invocations)
+          if (invocation.invocation.memberName == #drawLine)
+            invocation.invocation.positionalArguments[0] as Offset,
+      ];
+      expect(tickStarts, isNotEmpty);
+      for (final start in tickStarts) {
+        expect(start.dx, closeTo(plotArea.left, 0.01), reason: '$progress');
+      }
+    }
+  });
+
+  test('fades a tick the other scale cannot place in and out where it is', () {
+    // Linear 0 and -20000 have no place on the log scale.
+    const log = Cartesian(x: LogScale(1000, 100000), y: LinearScale(0, 100));
+    const linear =
+        Cartesian(x: LinearScale(-20000, 120000), y: LinearScale(0, 100));
+    const plotArea = Rect.fromLTWH(0, 0, 140, 100);
+
+    for (final progress in [0.2, 0.8]) {
+      final canvas = TestRecordingCanvas();
+      const CartesianAxis.bottom(grid: true)
+          .paint(canvas, BlendedCoord(log, linear, progress), plotArea);
+
+      // The grid line of 0, at 20 pixels in the linear scale, as visible as
+      // the linear scale is.
+      final gridAtZero = [
+        for (final invocation in canvas.invocations)
+          if (invocation.invocation.memberName == #drawPath &&
+              (invocation.invocation.positionalArguments[0] as Path)
+                  .getBounds()
+                  .center
+                  .dx
+                  .isCloseTo(20))
+            invocation.invocation.positionalArguments[1] as Paint,
+      ];
+      expect(gridAtZero, hasLength(1), reason: '$progress');
+      expect(gridAtZero.single.color.a, closeTo(progress, 0.01));
+    }
+  });
+
   test('stays one axis between linear and log, its ticks moving with the data',
       () {
     const linear = Cartesian(x: LinearScale(0, 10), y: LinearScale(0, 1000));
@@ -52,7 +108,8 @@ void main() {
       isEmpty,
     );
     // Each tick is where the blend puts its value, the ticks of both scales
-    // sharing the room. Linear 0 has no place on a log scale: it is left out.
+    // sharing the room. Linear 0 has no place on a log scale: it stays where
+    // the linear scale puts it, at the bottom.
     final tickStarts = [
       for (final invocation in canvas.invocations)
         if (invocation.invocation.memberName == #drawLine)
@@ -64,6 +121,7 @@ void main() {
         [1.0, 10.0, 100.0, 1000.0],
       ])
         [for (final tick in ticks) switching.project(0, tick, plotArea)],
+      [linear.project(0, 0, plotArea)],
     ];
     for (final pixels in pixelsOf) {
       expect(
@@ -93,4 +151,8 @@ void main() {
     expect(axisLine.getBounds().left, closeTo(0, 0.01));
     expect(axisLine.getBounds().height, closeTo(300, 0.2));
   });
+}
+
+extension on double {
+  bool isCloseTo(double other) => (this - other).abs() < 0.01;
 }

@@ -1,25 +1,38 @@
 import 'dart:ui';
 
 import 'core.dart';
-import 'interleave.dart';
+import 'xy_layer.dart';
 
-/// A point at each (`x[i]`, `y[i]`).
-final class ScatterLayer extends ChartLayer {
+/// A point at each (x, y).
+///
+/// The points come as two lists, or as [items] of any type: see [XYLayer].
+final class ScatterLayer<T> extends XYLayer<T> {
   const ScatterLayer({
     required super.key,
-    required this.x,
-    required this.y,
+    required super.x,
+    required super.y,
     required this.color,
     this.label,
     this.radius = 4,
   });
 
-  final List<double> x;
-  final List<double> y;
+  const ScatterLayer.from(
+    super.items, {
+    required super.key,
+    required super.x,
+    required super.y,
+    required this.color,
+    this.label,
+    this.radius = 4,
+  }) : super.from();
+
   final Color color;
 
   /// The name of the layer in a `ChartLegend`; left out of it when null.
   final String? label;
+
+  /// In pixels.
+  final double radius;
 
   @override
   LegendEntry? get legendEntry => switch (label) {
@@ -31,14 +44,11 @@ final class ScatterLayer extends ChartLayer {
         null => null,
       };
 
-  /// In pixels.
-  final double radius;
-
   @override
   List<Mark> build() => [
         PointsMark(
           key: key,
-          positions: interleave(x, y),
+          positions: interleavedValues(),
           color: color,
           radius: radius,
         ),

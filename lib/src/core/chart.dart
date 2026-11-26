@@ -434,12 +434,21 @@ class RenderChart extends RenderBox {
   /// The data item at [position], a pixel of the chart, or null.
   ChartHit? hitAt(Offset position) {
     if (!_plotArea.contains(position)) return null;
-    return hitTestMarks(
+    final hit = hitTestMarks(
       _targetMarks,
       position,
       coordOnScreen,
       _plotArea,
       maxDistance: _hitRadius,
+    );
+    if (hit == null) return null;
+    final layer = _layers.where((layer) => layer.key == hit.layerKey);
+    return ChartHit(
+      mark: hit.mark,
+      index: hit.index,
+      x: hit.x,
+      y: hit.y,
+      item: layer.firstOrNull?.itemAt(hit.index),
     );
   }
 

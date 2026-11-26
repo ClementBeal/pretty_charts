@@ -27,6 +27,9 @@ typedef _Strain = ({
   double growthPerHour,
 });
 
+/// A cell count at a time, measured or given by the model.
+typedef _Measure = ({DateTime time, double cells});
+
 class _GrowthScreenState extends State<GrowthScreen> {
   static const List<_Strain> _strains = [
     (
@@ -53,8 +56,8 @@ class _GrowthScreenState extends State<GrowthScreen> {
   /// Every 6 minutes: enough for the model line to look smooth.
   static final _modelHours = [for (var i = 0; i <= 240; i++) i / 10];
 
-  static double _timeAt(double hours) =>
-      TimeScale.valueOf(_start.add(Duration(minutes: (hours * 60).round())));
+  static DateTime _timeAt(double hours) =>
+      _start.add(Duration(minutes: (hours * 60).round()));
 
   static double _cells(_Strain strain, double hours) =>
       strain.maxCells /
@@ -67,14 +70,23 @@ class _GrowthScreenState extends State<GrowthScreen> {
   var _logScale = true;
   late var _measures = _takeMeasures();
 
-  /// Up to 25% off the model, either way: measures of cell counts are off
-  /// by a factor rather than by an amount.
-  List<List<double>> _takeMeasures() => [
+  /// For each strain, measures up to 25% off the model, either way: cell
+  /// counts are off by a factor rather than by an amount.
+  List<List<_Measure>> _takeMeasures() => [
     for (final strain in _strains)
       [
         for (final hours in _measureHours)
-          _cells(strain, hours) * pow(1.25, _random.nextDouble() * 2 - 1),
+          (
+            time: _timeAt(hours),
+            cells:
+                _cells(strain, hours) * pow(1.25, _random.nextDouble() * 2 - 1),
+          ),
       ],
+  ];
+
+  static List<_Measure> _model(_Strain strain) => [
+    for (final hours in _modelHours)
+      (time: _timeAt(hours), cells: _cells(strain, hours)),
   ];
 
   @override
@@ -83,34 +95,38 @@ class _GrowthScreenState extends State<GrowthScreen> {
     super.dispose();
   }
 
+  /// The layers read the measures directly: no list of x and list of y to
+  /// build, and the tooltip gets the measure back.
   List<ChartLayer> get _layers => [
     for (final (index, strain) in _strains.indexed) ...[
-      ScatterLayer(
+      ScatterLayer.from(
+        _measures[index],
         key: strain.name,
-        x: [for (final hours in _measureHours) _timeAt(hours)],
-        y: _measures[index],
+        x: (measure) => measure.time,
+        y: (measure) => measure.cells,
         color: strain.color.withValues(alpha: 0.5),
         radius: 3,
       ),
-      LineLayer(
+      LineLayer.from(
+        _model(strain),
         key: '${strain.name} model',
         label: strain.name,
-        x: [for (final hours in _modelHours) _timeAt(hours)],
-        y: [for (final hours in _modelHours) _cells(strain, hours)],
+        x: (measure) => measure.time,
+        y: (measure) => measure.cells,
         color: strain.color,
       ),
     ],
   ];
 
   static Widget _tooltip(BuildContext context, ChartHit hit) {
-    final time = TimeScale.dateOf(hit.x);
+    final (:time, :cells) = hit.item! as _Measure;
     final hour =
         '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}';
     final measured = !hit.layerKey.toString().endsWith('model');
     return Text(
       '${hit.layerKey}${measured ? ', measured' : ''}\n'
-      '$hour: ${formatScientific(hit.y)} cells/mL',
+      '$hour: ${formatScientific(cells)} cells/mL',
     );
   }
 

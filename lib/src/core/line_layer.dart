@@ -1,25 +1,38 @@
 import 'dart:ui';
 
 import 'core.dart';
-import 'interleave.dart';
+import 'xy_layer.dart';
 
-/// A line through the points (`x[i]`, `y[i]`), in the order given.
-final class LineLayer extends ChartLayer {
+/// A line through the points (x, y), in the order given.
+///
+/// The points come as two lists, or as [items] of any type: see [XYLayer].
+final class LineLayer<T> extends XYLayer<T> {
   const LineLayer({
     required super.key,
-    required this.x,
-    required this.y,
+    required super.x,
+    required super.y,
     required this.color,
     this.label,
     this.strokeWidth = 2,
   });
 
-  final List<double> x;
-  final List<double> y;
+  const LineLayer.from(
+    super.items, {
+    required super.key,
+    required super.x,
+    required super.y,
+    required this.color,
+    this.label,
+    this.strokeWidth = 2,
+  }) : super.from();
+
   final Color color;
 
   /// The name of the layer in a `ChartLegend`; left out of it when null.
   final String? label;
+
+  /// In pixels.
+  final double strokeWidth;
 
   @override
   LegendEntry? get legendEntry => switch (label) {
@@ -27,14 +40,11 @@ final class LineLayer extends ChartLayer {
         null => null,
       };
 
-  /// In pixels.
-  final double strokeWidth;
-
   @override
   List<Mark> build() => [
         PathMark(
           key: key,
-          points: interleave(x, y),
+          points: interleavedValues(),
           color: color,
           strokeWidth: strokeWidth,
         ),

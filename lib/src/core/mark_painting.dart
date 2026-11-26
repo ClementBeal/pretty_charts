@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -84,7 +85,11 @@ const _white = Color(0xFFFFFFFF);
 const _black = Color(0xFF000000);
 
 /// Enough for a segment going all around a polar chart to look round.
-const _piecesPerCurvedSegment = 32;
+const _maxPiecesPerSegment = 32;
+
+/// How far, in pixels, a straight piece may be from the curve it stands for:
+/// a quarter of a pixel cannot be seen.
+const _maxDeviation = 0.25;
 
 void _paintPath(Canvas canvas, PathMark mark, Coord coord, Rect plotArea) {
   final points = mark.points;
@@ -178,37 +183,69 @@ class _GappedPath {
   final Rect plotArea;
   final path = Path();
 
-  /// Whether the last point was drawn: the next one is joined to it.
-  var _drawing = false;
+  /// The last point drawn, or null when it could not be projected: the next
+  /// point starts a new piece of path.
+  Offset? _lastPixel;
 
   void moveTo(double x, double y) {
-    _drawing = false;
-    _lineTo(x, y);
+    _lastPixel = null;
+    _addPixel(coord.project(x, y, plotArea));
   }
 
-  /// From ([fromX], [fromY]), where the path is, to ([toX], [toY]). In a
-  /// coord that bends straight lines, the segment is drawn as small pieces,
-  /// so that it follows the coord.
+  /// From ([fromX], [fromY]), where the path is, to ([toX], [toY]).
+  ///
+  /// In a coord that bends straight lines, the segment is cut into straight
+  /// pieces that follow the coord: as few as possible, so that a line of
+  /// 100,000 short segments stays 100,000 pieces.
   void segment(double fromX, double fromY, double toX, double toY) {
-    final pieces = coord.preservesStraightLines ? 1 : _piecesPerCurvedSegment;
-    for (var piece = 1; piece <= pieces; piece++) {
+    final end = coord.project(toX, toY, plotArea);
+    final start = _lastPixel;
+    if (coord.preservesStraightLines || start == null || !end.isFinite) {
+      _addPixel(end);
+      return;
+    }
+
+    // How far the curve bulges from the straight line at its middle. A piece
+    // n times shorter of the same curve bulges n² times less (like an arc),
+    // so n pieces bulge deviation / n²: enough pieces to bring it under
+    // _maxDeviation.
+    final middle = coord.project(
+      (fromX + toX) / 2,
+      (fromY + toY) / 2,
+      plotArea,
+    );
+    final deviation = middle.isFinite
+        ? (middle - (start + end) / 2).distance
+        : double.infinity;
+    final pieces = deviation.isFinite
+        ? math
+            .sqrt(deviation / _maxDeviation)
+            .ceil()
+            .clamp(1, _maxPiecesPerSegment)
+        : _maxPiecesPerSegment;
+
+    for (var piece = 1; piece < pieces; piece++) {
       final fraction = piece / pieces;
-      _lineTo(
-        fromX + (toX - fromX) * fraction,
-        fromY + (toY - fromY) * fraction,
+      _addPixel(
+        coord.project(
+          fromX + (toX - fromX) * fraction,
+          fromY + (toY - fromY) * fraction,
+          plotArea,
+        ),
       );
     }
+    _addPixel(end);
   }
 
-  void _lineTo(double x, double y) {
-    final point = coord.project(x, y, plotArea);
-    if (!point.isFinite) {
-      _drawing = false;
-    } else if (_drawing) {
-      path.lineTo(point.dx, point.dy);
+  void _addPixel(Offset pixel) {
+    if (!pixel.isFinite) {
+      _lastPixel = null;
+    } else if (_lastPixel == null) {
+      path.moveTo(pixel.dx, pixel.dy);
+      _lastPixel = pixel;
     } else {
-      path.moveTo(point.dx, point.dy);
-      _drawing = true;
+      path.lineTo(pixel.dx, pixel.dy);
+      _lastPixel = pixel;
     }
   }
 }

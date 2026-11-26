@@ -216,6 +216,7 @@ final class ChartHit {
     required this.index,
     required this.x,
     required this.y,
+    this.item,
   });
 
   /// The mark the item belongs to.
@@ -229,8 +230,13 @@ final class ChartHit {
   final int index;
 
   /// The data values of the point, or of the middle of the top of the bar.
+  /// A date is in milliseconds: `TimeScale.dateOf(hit.x)` gives it back.
   final double x;
   final double y;
+
+  /// The object the item comes from, when its layer keeps it: with
+  /// `LineLayer.from(measures, …)`, the measure.
+  final Object? item;
 
   Color get color => switch (mark) {
         PathMark(:final color) ||
@@ -267,6 +273,11 @@ abstract class ChartLayer {
 
   /// How the layer appears in a `ChartLegend`, or null to leave it out.
   LegendEntry? get legendEntry => null;
+
+  /// The data item behind the item [index] of the marks it builds: the
+  /// object a point or a bar comes from, given back to a tooltip. Null when
+  /// the layer does not keep it.
+  Object? itemAt(int index) => null;
 }
 
 /// A line in a `ChartLegend`: a small [symbol] in [color], then [label].

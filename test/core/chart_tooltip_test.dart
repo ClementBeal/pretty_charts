@@ -64,6 +64,43 @@ void main() {
     expect(selected.map((hit) => hit?.layerKey), ['points', null]);
   });
 
+  testWidgets('gives back the item a point comes from', (tester) async {
+    final measures = [(name: 'first', value: 5.0)];
+    final selected = <ChartHit?>[];
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 200,
+            height: 100,
+            child: Chart(
+              coord: const Cartesian(
+                x: LinearScale(0, 10),
+                y: LinearScale(0, 10),
+              ),
+              layers: [
+                ScatterLayer.from(
+                  measures,
+                  key: 'measures',
+                  x: (measure) => measure.value,
+                  y: (measure) => measure.value,
+                  color: red,
+                ),
+              ],
+              onSelected: selected.add,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tapAt(const Offset(100, 50));
+
+    expect(selected.single?.item, measures.single);
+  });
+
   testWidgets('leaves out the values it cannot place', (tester) async {
     await tester.pumpWidget(
       const Directionality(

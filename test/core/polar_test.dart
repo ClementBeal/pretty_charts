@@ -1,6 +1,10 @@
+import 'dart:math';
+import 'dart:typed_data';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/src/core/mark_painting.dart';
 
 void main() {
   const polar = Polar(angle: LinearScale(0, 4), radius: LinearScale(0, 10));
@@ -150,6 +154,28 @@ void main() {
         0.25,
       ),
     );
+  });
+
+  test('draws a segment as an arc, close enough not to see the pieces', () {
+    // From the top to the bottom of the circle, at the full radius: half of
+    // the circumference, πR, not the diameter, 2R.
+    final line = PathMark(
+      key: 'line',
+      points: Float64List.fromList([0, 10, 2, 10]),
+      color: const Color(0xFF000000),
+    );
+    final canvas = TestRecordingCanvas();
+
+    paintMark(canvas, line, polar, plotArea);
+
+    final path = canvas.invocations
+        .singleWhere(
+            (invocation) => invocation.invocation.memberName == #drawPath)
+        .invocation
+        .positionalArguments[0] as Path;
+    final length = path.computeMetrics().fold(0.0, (sum, m) => sum + m.length);
+    const radius = 50;
+    expect(length, closeTo(pi * radius, 0.5));
   });
 
   test('a CartesianAxis needs no room in a Polar', () {

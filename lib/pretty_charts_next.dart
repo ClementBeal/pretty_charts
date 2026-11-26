@@ -20,3 +20,4 @@ export 'src/core/polar.dart';
 export 'src/core/polar_axis.dart';
 export 'src/core/scatter_layer.dart';
 export 'src/core/time_scale.dart';
+export 'src/core/xy_layer.dart';

@@ -1,7 +1,10 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui';
+import 'dart:ui' show PointMode;
 
+import 'package:flutter/painting.dart';
+
+import 'axis_labels.dart';
 import 'core.dart';
 
 /// Draws [mark] through [coord].
@@ -18,6 +21,8 @@ void paintMark(Canvas canvas, Mark mark, Coord coord, Rect plotArea) {
       _paintRects(canvas, mark, coord, plotArea);
     case ShapesMark():
       _paintShapes(canvas, mark, coord, plotArea);
+    case TextMark():
+      _paintTexts(canvas, mark, coord, plotArea);
   }
 }
 
@@ -60,6 +65,8 @@ ChartHit? hitTestMarks(
             closest = ChartHit(mark: mark, index: i ~/ 2, x: x, y: y);
           }
         }
+      case TextMark():
+        continue;
       case ShapesMark(:final shapes):
         if (region != null) continue;
         for (final (i, shape) in shapes.indexed) {
@@ -148,6 +155,8 @@ void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
       canvas
         ..drawCircle(center, _highlightRadius, Paint()..color = _white)
         ..drawCircle(center, _highlightRadius, stroke..color = color);
+    case TextMark():
+      return;
     case ShapesMark(:final shapes, :final color):
       if (hit.index >= shapes.length) return;
       canvas.drawPath(
@@ -274,6 +283,34 @@ void _paintShapes(Canvas canvas, ShapesMark mark, Coord coord, Rect plotArea) {
     );
   }
 }
+
+/// Each text centered on its position, unless it would cover a text already
+/// written: where texts crowd, some are left out rather than unreadable.
+void _paintTexts(Canvas canvas, TextMark mark, Coord coord, Rect plotArea) {
+  final labelCanvas = LabelCanvas(canvas);
+  for (var i = 0; i < mark.texts.length; i++) {
+    final fontSize = mark.fontSizeAt(i);
+    // Too small to read: a text growing from nothing, or shrinking to it.
+    if (fontSize < _smallestFontSize) continue;
+    final center = coord.project(
+      mark.positions[i * 2],
+      mark.positions[i * 2 + 1],
+      plotArea,
+    );
+    if (!center.isFinite) continue;
+    final text = layoutText(
+      mark.texts[i],
+      TextStyle(color: mark.color, fontSize: fontSize),
+    );
+    labelCanvas.paintAt(
+      text,
+      center + mark.offset - Offset(text.width / 2, text.height / 2),
+    );
+    text.dispose();
+  }
+}
+
+const _smallestFontSize = 1.0;
 
 void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
   if (mark.radii != null) return _paintBubbles(canvas, mark, coord, plotArea);

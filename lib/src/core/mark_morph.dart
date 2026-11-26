@@ -180,6 +180,8 @@ List<_Item> _itemsOf(Mark mark) {
         for (final point in _offsets(points))
           _Item.point(point, stroke: strokeWidth),
       ],
+    // Texts never morph into other marks: see MarksTransition.
+    TextMark() => <_Item>[],
   };
   return items..sort((a, b) => a.x.compareTo(b.x));
 }

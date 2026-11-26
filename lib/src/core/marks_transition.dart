@@ -19,7 +19,10 @@ import 'mark_morph.dart';
 /// - an old mark without a new one is absorbed by a new mark of the same
 ///   color, as points of measures by the bars that replace their line; with
 ///   none, it shrinks to nothing where it is. A new mark without an old one
-///   comes out of an old mark of the same color, or grows from nothing.
+///   comes out of an old mark of the same color, or grows from nothing;
+/// - texts only turn into texts: those of two [TextMark]s with the same key
+///   move from one to the other, each to the same text or else in order, the
+///   others growing from nothing or shrinking to it.
 final class MarksTransition {
   /// [seriesOf] gives the series of a mark from its key: the label of its
   /// layer.
@@ -48,17 +51,22 @@ final class MarksTransition {
     final fromByKey = {for (final mark in from) mark.key: mark};
     final partners = <Mark, Mark>{
       for (final mark in to)
-        if (fromByKey[mark.key] case final partner?) mark: partner,
+        if (fromByKey[mark.key] case final partner?
+            when (partner is TextMark) == (mark is TextMark))
+          mark: partner,
     };
     // The same series, under another key: temperatures and rainfalls of a
     // city.
     for (final mark in to) {
-      if (partners.containsKey(mark)) continue;
+      if (partners.containsKey(mark) || mark is TextMark) continue;
       final series = seriesOf[mark.key];
       if (series == null) continue;
       final paired = partners.values.toSet();
       final partner = from.where(
-        (old) => !paired.contains(old) && seriesOf[old.key] == series,
+        (old) =>
+            old is! TextMark &&
+            !paired.contains(old) &&
+            seriesOf[old.key] == series,
       );
       if (partner.firstOrNull case final partner?) partners[mark] = partner;
     }
@@ -68,14 +76,16 @@ final class MarksTransition {
       // Removed marks first, so that they go under the others.
       for (final mark in from)
         if (!paired.contains(mark))
-          switch (_sameColor(mark, to)) {
-            final into? => absorbMark(mark, into),
-            null => collapseMark(mark),
+          switch ((mark, _sameColor(mark, to))) {
+            (final TextMark text, _) => (text, _shrunk(text)),
+            (_, final into?) => absorbMark(mark, into),
+            (_, null) => collapseMark(mark),
           },
       for (final mark in to)
-        switch (partners[mark]) {
-          final partner? => _pair(partner, mark),
-          null => _reversed(switch (_sameColor(mark, from)) {
+        switch ((mark, partners[mark])) {
+          (_, final partner?) => _pair(partner, mark),
+          (final TextMark text, null) => (_shrunk(text), text),
+          (_, null) => _reversed(switch (_sameColor(mark, from)) {
               final source? => absorbMark(mark, source),
               null => collapseMark(mark),
             }),
@@ -84,6 +94,7 @@ final class MarksTransition {
   }
 
   static (Mark, Mark) _pair(Mark from, Mark to) => switch ((from, to)) {
+        (final TextMark start, final TextMark end) => _alignTexts(start, end),
         (final PathMark start, final PathMark end)
             when start.points.length != end.points.length &&
                 start.points.isNotEmpty &&
@@ -97,8 +108,12 @@ final class MarksTransition {
 
   /// Among [marks], the one whose color is closest to that of [mark], when
   /// close enough to be seen as the same series. Transparency does not count:
-  /// measures are often a lighter shade of their line.
+  /// measures are often a lighter shade of their line. Never a text.
   static Mark? _sameColor(Mark mark, List<Mark> marks) {
+    marks = [
+      for (final other in marks)
+        if (other is! TextMark) other,
+    ];
     final color = colorOf(mark);
     double distance(Mark other) {
       final otherColor = colorOf(other);
@@ -122,6 +137,79 @@ final class MarksTransition {
 
   /// Out of √3, between black and white.
   static const _sameColorDistance = 0.1;
+
+  /// [mark] with its texts shrunk to nothing, where they are.
+  static TextMark _shrunk(TextMark mark) => _copyText(
+        mark,
+        fontSizes: Float64List(mark.texts.length),
+      );
+
+  /// [start] and [end] with the same texts, in the same order: each text of
+  /// [end] comes from the same text of [start], or else from the next one
+  /// of [start] left, in order; the others grow from nothing where they end,
+  /// and the texts of [start] left shrink to nothing where they are.
+  static (TextMark, TextMark) _alignTexts(TextMark start, TextMark end) {
+    final unmatched = [for (var i = 0; i < start.texts.length; i++) i];
+    final sources = List<int?>.filled(end.texts.length, null);
+    for (var j = 0; j < end.texts.length; j++) {
+      final same = unmatched.indexWhere((i) => start.texts[i] == end.texts[j]);
+      if (same != -1) sources[j] = unmatched.removeAt(same);
+    }
+    for (var j = 0; j < end.texts.length; j++) {
+      if (sources[j] == null && unmatched.isNotEmpty) {
+        sources[j] = unmatched.removeAt(0);
+      }
+    }
+
+    final count = end.texts.length + unmatched.length;
+    final (startPositions, endPositions) =
+        (Float64List(count * 2), Float64List(count * 2));
+    final (startSizes, endSizes) = (Float64List(count), Float64List(count));
+    final texts = <String>[];
+    void add(int k, String text, int? from, int? to) {
+      texts.add(text);
+      // A text that grows or shrinks does it where it is.
+      final (fromMark, fromIndex) = from != null ? (start, from) : (end, to!);
+      final (toMark, toIndex) = to != null ? (end, to) : (start, from!);
+      startPositions
+        ..[k * 2] = fromMark.positions[fromIndex * 2]
+        ..[k * 2 + 1] = fromMark.positions[fromIndex * 2 + 1];
+      endPositions
+        ..[k * 2] = toMark.positions[toIndex * 2]
+        ..[k * 2 + 1] = toMark.positions[toIndex * 2 + 1];
+      startSizes[k] = from == null ? 0 : start.fontSizeAt(from);
+      endSizes[k] = to == null ? 0 : end.fontSizeAt(to);
+    }
+
+    for (var j = 0; j < end.texts.length; j++) {
+      add(j, end.texts[j], sources[j], j);
+    }
+    for (final (k, i) in unmatched.indexed) {
+      add(end.texts.length + k, start.texts[i], i, null);
+    }
+    return (
+      _copyText(start,
+          positions: startPositions, texts: texts, fontSizes: startSizes),
+      _copyText(end,
+          positions: endPositions, texts: texts, fontSizes: endSizes),
+    );
+  }
+
+  static TextMark _copyText(
+    TextMark mark, {
+    Float64List? positions,
+    List<String>? texts,
+    required Float64List fontSizes,
+  }) =>
+      TextMark(
+        key: mark.key,
+        positions: positions ?? mark.positions,
+        texts: texts ?? mark.texts,
+        color: mark.color,
+        fontSize: mark.fontSize,
+        fontSizes: fontSizes,
+        offset: mark.offset,
+      );
 
   static (PathMark, PathMark) _alignLines(PathMark start, PathMark end) {
     final pointCount = math.max(start.points.length, end.points.length) ~/ 2;
@@ -164,6 +252,9 @@ bool canLerpMarks(Mark from, Mark to) => switch ((from, to)) {
         start.corners.length == end.corners.length,
       (final PathMark start, final PathMark end) =>
         start.points.length == end.points.length,
+      (final TextMark start, final TextMark end) =>
+        start.positions.length == end.positions.length &&
+            start.texts.length == end.texts.length,
       _ => false,
     };
 
@@ -193,6 +284,21 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         corners: _lerpCoordinates(start.corners, end.corners, progress),
         color: Color.lerp(start.color, end.color, progress)!,
       ),
+    (final TextMark start, final TextMark end) => TextMark(
+        key: end.key,
+        positions: _lerpCoordinates(start.positions, end.positions, progress),
+        texts: end.texts,
+        color: Color.lerp(start.color, end.color, progress)!,
+        fontSize: lerpDouble(start.fontSize, end.fontSize, progress)!,
+        fontSizes: start.fontSizes == null && end.fontSizes == null
+            ? null
+            : _lerpCoordinates(
+                _fontSizesOf(start),
+                _fontSizesOf(end),
+                progress,
+              ),
+        offset: Offset.lerp(start.offset, end.offset, progress)!,
+      ),
     (final ShapesMark start, final ShapesMark end) => ShapesMark(
         key: end.key,
         shapes: [
@@ -205,6 +311,13 @@ Mark lerpMark(Mark from, Mark to, double progress) {
       ),
     _ => to,
   };
+}
+
+/// The size of each text of [mark].
+Float64List _fontSizesOf(TextMark mark) {
+  if (mark.fontSizes case final sizes?) return sizes;
+  final count = mark.texts.length;
+  return Float64List(count)..fillRange(0, count, mark.fontSize);
 }
 
 /// The radius of each point of [mark].

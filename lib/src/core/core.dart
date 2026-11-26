@@ -265,12 +265,52 @@ final class ShapesMark extends Mark {
   final Float64List strokeWidths;
 }
 
+/// Words written at data points: names of regions, values of slices.
+///
+/// A text is not data: it does not change the automatic scales, and the
+/// pointer does not hit it. It never morphs into another kind of mark: a
+/// text appearing grows from nothing, one leaving shrinks to nothing.
+final class TextMark extends Mark {
+  const TextMark({
+    required super.key,
+    required this.positions,
+    required this.texts,
+    required this.color,
+    this.fontSize = 12,
+    this.fontSizes,
+    this.offset = Offset.zero,
+  });
+
+  /// Where each text is centered, in data coordinates, interleaved: `x0, y0,
+  /// x1, y1, …`.
+  final Float64List positions;
+
+  /// One per position.
+  final List<String> texts;
+
+  final Color color;
+
+  /// In pixels, for every text when [fontSizes] is null.
+  final double fontSize;
+
+  /// One size per text, in pixels, or null when they all have [fontSize]:
+  /// texts growing or shrinking during a transition.
+  final Float64List? fontSizes;
+
+  /// Moves every text by this many pixels from its position: `Offset(0,
+  /// -12)` writes it above a point.
+  final Offset offset;
+
+  double fontSizeAt(int index) => fontSizes?[index] ?? fontSize;
+}
+
 /// The color [mark] is drawn in.
 Color colorOf(Mark mark) => switch (mark) {
       PathMark(:final color) ||
       PointsMark(:final color) ||
       RectsMark(:final color) ||
-      ShapesMark(:final color) =>
+      ShapesMark(:final color) ||
+      TextMark(:final color) =>
         color,
     };
 

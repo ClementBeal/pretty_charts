@@ -507,6 +507,8 @@ class RenderChart extends RenderBox {
         ShapesMark(:final shapes) => Float64List.fromList([
             for (final shape in shapes) ...shape,
           ]),
+        // Texts describe the data, they are not data.
+        TextMark() => Float64List(0),
       };
       for (var i = 0; i < coordinates.length; i += 2) {
         final (first, second) = (coordinates[i], coordinates[i + 1]);

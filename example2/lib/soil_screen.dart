@@ -186,6 +186,20 @@ class _SoilScreenState extends State<SoilScreen> {
 
   static double _siltOf(_Mix mix) => 100 - mix.clay - mix.sand;
 
+  /// The middle of the area of [soil], where its name goes.
+  static _Mix _middleOf(_SoilClass soil) {
+    final corners = soil.corners;
+    var (area, clay, sand) = (0.0, 0.0, 0.0);
+    for (var i = 0; i < corners.length; i++) {
+      final (a, b) = (corners[i], corners[(i + 1) % corners.length]);
+      final cross = a.clay * b.sand - b.clay * a.sand;
+      area += cross;
+      clay += (a.clay + b.clay) * cross;
+      sand += (a.sand + b.sand) * cross;
+    }
+    return (clay: clay / (3 * area), sand: sand / (3 * area));
+  }
+
   static const _samplesKey = 'samples';
 
   List<ChartLayer> get _layers => [
@@ -199,6 +213,15 @@ class _SoilScreenState extends State<SoilScreen> {
         // The grid shows through.
         color: soil.color.withValues(alpha: 0.8),
       ),
+    TextLayer.from(
+      _classes,
+      key: 'names',
+      x: (soil) => _siltOf(_middleOf(soil)),
+      y: (soil) => _middleOf(soil).clay,
+      text: (soil) => soil.name,
+      color: const Color(0xFF5D4037),
+      fontSize: 11,
+    ),
     ScatterLayer.from(
       _samplesOf(_field),
       key: _samplesKey,

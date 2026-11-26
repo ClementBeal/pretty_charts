@@ -271,7 +271,7 @@ final class DependencyWheelLayer<T> extends ChartLayer {
 }
 
 /// Points along each curve of a ribbon: enough for it to look smooth.
-const _curvePoints = 24;
+const _curvePoints = 96;
 
 /// The outline of a ribbon, as angles and radii interleaved, from the arc
 /// between the angles [sourceStart] and [sourceEnd] to the one between
@@ -306,7 +306,7 @@ Float64List _ribbon(
     var closest = -1;
     var closestRadius = double.infinity;
     for (final t in _curveSteps(start, end)) {
-      final point = start * ((1 - t) * (1 - t)) + end * (t * t);
+      final point = _bezier(start, end, t);
       final distance = point.distance;
       final angle = startAngle + _shortest(_angleOf(point) - startAngle);
       if (distance < closestRadius) {
@@ -332,14 +332,26 @@ Float64List _ribbon(
   // Back where it started: the closing segment joins the last point to the
   // first one. A ribbon around the middle of the circle has made a turn on
   // its way: its points from the middle on are brought back by that turn,
-  // through the middle itself, where angles take no room.
+  // through the middle itself, where angles take no room. From its point
+  // closest to the middle, straight to the middle and back to that same
+  // point: a slit that takes no room either, where going back to the next
+  // point would cut a wedge out of the ribbon.
   final lastAngle = points[points.length - 2] +
       _shortest(sourceStart - points[points.length - 2]);
   final turns = (lastAngle - sourceStart).roundToDouble();
   final (middleAngle, middleRadius) = (points[middle], points[middle + 1]);
   final through = turns == 0
-      ? [middleAngle, middleRadius, middleAngle, middleRadius]
-      : [middleAngle, 0.0, middleAngle - turns, 0.0];
+      ? [
+          for (var i = 0; i < 3; i++) ...[middleAngle, middleRadius]
+        ]
+      : [
+          middleAngle,
+          0.0,
+          middleAngle - turns,
+          0.0,
+          middleAngle - turns,
+          middleRadius,
+        ];
   for (var i = middle + 2; i < points.length; i += 2) {
     points[i] -= turns;
   }
@@ -348,35 +360,47 @@ Float64List _ribbon(
 }
 
 /// Where to put the points of a curve from [start] to [end], between 0 and
-/// 1 excluded: half evenly along it, half at even angles from its start.
+/// 1 excluded: at even distances along it.
 ///
-/// The polar coord draws a segment between two points as a spiral, which is
-/// as good as straight only when their angles are close. Near the middle of
-/// the circle, a curve between opposite arcs turns fast: even steps along
-/// it would leave bulges there.
+/// The polar coord draws a segment between two points as a piece of
+/// spiral, which bulges from the straight line it stands for: by about the
+/// square of its length over 8 times its distance to the middle of the
+/// circle. Short and even pieces keep every bulge under a pixel, where
+/// even steps of the parameter would bunch the points up near the ends and
+/// leave long pieces near the middle, scalloped.
 List<double> _curveSteps(Offset start, Offset end) {
-  const half = _curvePoints ~/ 2;
-  final steps = [
-    for (var k = 1; k <= _curvePoints - half; k++)
-      k / (_curvePoints - half + 1),
-  ];
-  // The point of the curve in a direction is start + u × end, scaled: at
-  // t / (1 - t) = √u.
-  final turn = _shortest(_angleOf(end) - _angleOf(start));
-  for (var k = 1; k <= half; k++) {
-    final direction = _inPlane(_angleOf(start) + turn * k / (half + 1), 1);
-    final u = -_cross(direction, start) / _cross(direction, end);
-    steps.add(
-      u.isFinite && u > 0
-          ? math.sqrt(u) / (1 + math.sqrt(u))
-          // Between arcs side by side, the curve hardly turns: evenly too.
-          : k / (half + 1),
-    );
+  const fine = 512;
+  // The length of the curve from its start to each of [fine] even steps.
+  final lengths = Float64List(fine + 1);
+  var previous = start;
+  for (var k = 1; k <= fine; k++) {
+    final point = _bezier(start, end, k / fine);
+    lengths[k] = lengths[k - 1] + (point - previous).distance;
+    previous = point;
   }
-  return steps..sort();
+  final total = lengths[fine];
+  final steps = <double>[];
+  var k = 1;
+  for (var j = 1; j <= _curvePoints; j++) {
+    if (total == 0) {
+      steps.add(j / (_curvePoints + 1));
+      continue;
+    }
+    final target = total * j / (_curvePoints + 1);
+    while (lengths[k] < target) {
+      k++;
+    }
+    // Between the steps k - 1 and k, in proportion.
+    final within = (target - lengths[k - 1]) / (lengths[k] - lengths[k - 1]);
+    steps.add((k - 1 + within) / fine);
+  }
+  return steps;
 }
 
-double _cross(Offset a, Offset b) => a.dx * b.dy - a.dy * b.dx;
+/// The point at [t] of the quadratic Bézier curve from [start] to [end]
+/// with its control point in the middle of the circle.
+Offset _bezier(Offset start, Offset end, double t) =>
+    start * ((1 - t) * (1 - t)) + end * (t * t);
 
 /// The point of the plane at [angle], as a share of the turn, and [radius].
 Offset _inPlane(double angle, double radius) =>

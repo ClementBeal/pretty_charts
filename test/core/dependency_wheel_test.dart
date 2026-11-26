@@ -126,6 +126,24 @@ void main() {
       }
     });
 
+    test('goes through the middle without cutting a wedge out of itself', () {
+      final [links as ShapesMark, _, _] = layer(
+        [(from: 'a', to: 'b', value: 1)],
+        gap: 0.1,
+      ).build();
+      final ribbon = links.shapes.single;
+      final toMiddle = [
+        for (var i = 1; i < ribbon.length; i += 2)
+          if (ribbon[i] == 0) i ~/ 2,
+      ].first;
+
+      // Straight to the middle and back to the very point it left: the same
+      // place, a turn away.
+      final (before, after) = (toMiddle - 1, toMiddle + 2);
+      expect(ribbon[after * 2 + 1], ribbon[before * 2 + 1]);
+      expect((ribbon[after * 2] - ribbon[before * 2]).abs(), 1);
+    });
+
     test('fades away when it does not touch the node in focus', () {
       final [links as ShapesMark, _, _] = layer(flows, focused: 'b').build();
 

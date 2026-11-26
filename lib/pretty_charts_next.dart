@@ -3,9 +3,11 @@
 library;
 
 export 'src/core/axis_labels.dart' show TickFormat;
+export 'src/core/bar_layer.dart';
 export 'src/core/blended_coord.dart';
 export 'src/core/cartesian.dart';
 export 'src/core/cartesian_axis.dart';
+export 'src/core/cartesian_polar_morph.dart';
 export 'src/core/chart.dart';
 export 'src/core/chart_controller.dart';
 export 'src/core/core.dart';

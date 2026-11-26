@@ -1,6 +1,8 @@
 import 'dart:ui';
 
+import 'cartesian_polar_morph.dart';
 import 'core.dart';
+import 'polar.dart';
 
 /// The usual x/y coordinate system: x grows to the right, y grows upwards.
 final class Cartesian implements Coord {
@@ -21,7 +23,8 @@ final class Cartesian implements Coord {
       plotArea.bottom - y.normalize(yValue) * plotArea.height;
 
   @override
-  Cartesian? lerpTo(Coord other, double progress) {
+  Coord? lerpTo(Coord other, double progress) {
+    if (other is Polar) return CartesianPolarMorph(this, other, progress);
     if (other is! Cartesian) return null;
     final x = this.x.lerpTo(other.x, progress);
     final y = this.y.lerpTo(other.y, progress);

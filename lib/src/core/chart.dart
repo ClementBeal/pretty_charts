@@ -294,8 +294,8 @@ class RenderChart extends RenderBox {
   /// The coord at the current point of the transition.
   Coord get coordOnScreen {
     final from = _coordFrom;
-    if (from == null) return _coord;
     final progress = _progress;
+    if (from == null || progress >= 1) return _coord;
     return from.lerpTo(_coord, progress) ??
         BlendedCoord(from, _coord, progress);
   }
@@ -308,6 +308,7 @@ class RenderChart extends RenderBox {
       final coordinates = switch (mark) {
         PathMark() => mark.points,
         PointsMark() => mark.positions,
+        RectsMark() => mark.corners,
       };
       for (var i = 0; i < coordinates.length; i += 2) {
         final (first, second) = (coordinates[i], coordinates[i + 1]);
@@ -482,6 +483,8 @@ class RenderChart extends RenderBox {
           _paintPath(canvas, mark, coord, plotArea);
         case PointsMark():
           _paintPoints(canvas, mark, coord, plotArea);
+        case RectsMark():
+          _paintRects(canvas, mark, coord, plotArea);
       }
     }
     canvas.restore();
@@ -500,25 +503,16 @@ class RenderChart extends RenderBox {
     // A line needs at least two points.
     if (points.length < 4) return;
 
-    // In a coord that bends straight lines, each segment is drawn as small
-    // pieces, so that it follows the coord.
-    final piecesPerSegment =
-        coord.preservesStraightLines ? 1 : _piecesPerCurvedSegment;
-
     final start = coord.project(points[0], points[1], plotArea);
     final path = Path()..moveTo(start.dx, start.dy);
     for (var i = 2; i < points.length; i += 2) {
-      final (fromX, fromY) = (points[i - 2], points[i - 1]);
-      final (toX, toY) = (points[i], points[i + 1]);
-      for (var piece = 1; piece <= piecesPerSegment; piece++) {
-        final fraction = piece / piecesPerSegment;
-        final point = coord.project(
-          fromX + (toX - fromX) * fraction,
-          fromY + (toY - fromY) * fraction,
-          plotArea,
-        );
-        path.lineTo(point.dx, point.dy);
-      }
+      _lineTo(
+        path,
+        coord,
+        plotArea,
+        from: (points[i - 2], points[i - 1]),
+        to: (points[i], points[i + 1]),
+      );
     }
 
     canvas.drawPath(
@@ -529,6 +523,54 @@ class RenderChart extends RenderBox {
         ..strokeWidth = mark.strokeWidth
         ..strokeJoin = StrokeJoin.round,
     );
+  }
+
+  /// Adds the segment between two data points to [path], which ends at
+  /// [from]. In a coord that bends straight lines, the segment is drawn as
+  /// small pieces, so that it follows the coord.
+  static void _lineTo(
+    Path path,
+    Coord coord,
+    Rect plotArea, {
+    required (double, double) from,
+    required (double, double) to,
+  }) {
+    final (fromX, fromY) = from;
+    final (toX, toY) = to;
+    final pieces = coord.preservesStraightLines ? 1 : _piecesPerCurvedSegment;
+    for (var piece = 1; piece <= pieces; piece++) {
+      final fraction = piece / pieces;
+      final point = coord.project(
+        fromX + (toX - fromX) * fraction,
+        fromY + (toY - fromY) * fraction,
+        plotArea,
+      );
+      path.lineTo(point.dx, point.dy);
+    }
+  }
+
+  /// All the rectangles of [mark] as one path, in a single draw call.
+  static void _paintRects(
+    Canvas canvas,
+    RectsMark mark,
+    Coord coord,
+    Rect plotArea,
+  ) {
+    final corners = mark.corners;
+    final path = Path();
+    for (var i = 0; i < corners.length; i += 4) {
+      final (left, bottom, right, top) =
+          (corners[i], corners[i + 1], corners[i + 2], corners[i + 3]);
+      final start = coord.project(left, bottom, plotArea);
+      path.moveTo(start.dx, start.dy);
+      // Around the rectangle, edge by edge: each one may bend.
+      _lineTo(path, coord, plotArea, from: (left, bottom), to: (right, bottom));
+      _lineTo(path, coord, plotArea, from: (right, bottom), to: (right, top));
+      _lineTo(path, coord, plotArea, from: (right, top), to: (left, top));
+      _lineTo(path, coord, plotArea, from: (left, top), to: (left, bottom));
+      path.close();
+    }
+    canvas.drawPath(path, Paint()..color = mark.color);
   }
 
   static void _paintPoints(

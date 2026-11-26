@@ -42,13 +42,97 @@ void main() {
     );
   });
 
-  test('a Cartesian cannot be interpolated into a Polar', () {
+  group('CartesianPolarMorph', () {
     const cartesian = Cartesian(
       x: LinearScale(0, 4),
       y: LinearScale(0, 10),
     );
+    const dataPoints = [(0.0, 0.0), (1.0, 10.0), (2.5, 5.0), (4.0, 3.0)];
 
-    expect(cartesian.lerpTo(polar, 0.5), isNull);
+    test('is what a Cartesian and a Polar interpolate into', () {
+      expect(
+        cartesian.lerpTo(polar, 0.25),
+        isA<CartesianPolarMorph>().having((m) => m.progress, 'progress', 0.25),
+      );
+      // Going back from a Polar: 25% of the way is still 75% rolled up.
+      expect(
+        polar.lerpTo(cartesian, 0.25),
+        isA<CartesianPolarMorph>().having((m) => m.progress, 'progress', 0.75),
+      );
+    });
+
+    test('starts exactly as the Cartesian and ends exactly as the Polar', () {
+      for (final (first, second) in dataPoints) {
+        expect(
+          CartesianPolarMorph(cartesian, polar, 0)
+              .project(first, second, plotArea),
+          cartesian.project(first, second, plotArea),
+        );
+        expect(
+          CartesianPolarMorph(cartesian, polar, 1)
+              .project(first, second, plotArea),
+          polar.project(first, second, plotArea),
+        );
+      }
+    });
+
+    test('does not jump when it starts or ends', () {
+      // 1e-6 of a turn: the x axis is an arc of a huge circle, nearly
+      // straight.
+      for (final (first, second) in dataPoints) {
+        expect(
+          CartesianPolarMorph(cartesian, polar, 1e-6)
+              .project(first, second, plotArea),
+          offsetMoreOrLessEquals(
+            cartesian.project(first, second, plotArea),
+            epsilon: 0.01,
+          ),
+        );
+        expect(
+          CartesianPolarMorph(cartesian, polar, 1 - 1e-6)
+              .project(first, second, plotArea),
+          offsetMoreOrLessEquals(
+            polar.project(first, second, plotArea),
+            epsilon: 0.01,
+          ),
+        );
+      }
+    });
+
+    test('halfway, bends the x axis into an arc that fits the plot area', () {
+      final morph = CartesianPolarMorph(cartesian, polar, 0.5);
+      final start = morph.project(0, 0, plotArea);
+      final middle = morph.project(2, 0, plotArea);
+      final end = morph.project(4, 0, plotArea);
+
+      // Not on the straight line between the ends: bent.
+      final straightMiddle = Offset.lerp(start, end, 0.5)!;
+      expect((middle - straightMiddle).distance, greaterThan(10));
+
+      for (var x = 0.0; x <= 4; x += 0.25) {
+        for (final y in [0.0, 10.0]) {
+          final pixel = morph.project(x, y, plotArea);
+          expect(plotArea.inflate(0.01).contains(pixel), isTrue,
+              reason: '($x, $y) is at $pixel');
+        }
+      }
+    });
+
+    test('an interrupted morph rolls back from where it is', () {
+      final halfRolled = CartesianPolarMorph(cartesian, polar, 0.5);
+
+      expect(
+        halfRolled.lerpTo(cartesian, 0.5),
+        isA<CartesianPolarMorph>().having((m) => m.progress, 'progress', 0.25),
+      );
+    });
+
+    test('fades the Cartesian axes out and the Polar axes in', () {
+      final morph = CartesianPolarMorph(cartesian, polar, 0.25);
+
+      expect(findCoord<Cartesian>(morph)?.opacity, 0.75);
+      expect(findCoord<Polar>(morph)?.opacity, 0.25);
+    });
   });
 
   test('a BlendedCoord draws each point between its two projections', () {

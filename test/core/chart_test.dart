@@ -75,6 +75,37 @@ void main() {
     );
   });
 
+  testWidgets('fills each bar', (tester) async {
+    await tester.pumpWidget(
+      const Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: SizedBox(
+            width: 200,
+            height: 100,
+            child: Chart(
+              coord: Cartesian(x: LinearScale(0, 10), y: LinearScale(0, 10)),
+              layers: [
+                BarLayer(key: 'bars', x: [5], y: [5], width: 2, color: red),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // From x 4 to 6 and y 0 to 5: 80..120 and 100..50 in pixels.
+    expect(
+      find.byType(Chart),
+      paints
+        ..path(
+          color: red,
+          includes: [const Offset(100, 75)],
+          excludes: [const Offset(60, 75), const Offset(100, 40)],
+        ),
+    );
+  });
+
   testWidgets('leaves room for the axes around the plot', (tester) async {
     await tester.pumpWidget(
       chartOf200x100(
@@ -272,9 +303,12 @@ void main() {
       await tester.pumpWidget(pointIn(cartesian));
       expect(find.byType(Chart), paintsPointAtScreenY(0));
 
+      // Halfway, the Cartesian is half rolled up.
       await tester.pumpWidget(pointIn(polar));
       await tester.pump(const Duration(milliseconds: 200));
-      expect(find.byType(Chart), paintsPointAtScreenY(25));
+      final halfRolled = CartesianPolarMorph(cartesian, polar, 0.5)
+          .project(1, 10, const Rect.fromLTWH(0, 0, 100, 100));
+      expect(find.byType(Chart), paintsPointAtScreenY(halfRolled.dy));
 
       await tester.pumpAndSettle();
       expect(find.byType(Chart), paintsPointAtScreenY(50));

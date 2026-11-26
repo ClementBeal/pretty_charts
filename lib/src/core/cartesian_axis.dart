@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/painting.dart';
 
 import 'axis_labels.dart';
-import 'blended_coord.dart';
 import 'cartesian.dart';
 import 'core.dart';
 

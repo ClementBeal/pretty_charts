@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'cartesian.dart';
+import 'cartesian_polar_morph.dart';
 import 'core.dart';
 
 /// A circular coordinate system: the first axis goes around the circle, the
@@ -57,7 +59,10 @@ final class Polar implements Coord {
   bool get preservesStraightLines => false;
 
   @override
-  Polar? lerpTo(Coord other, double progress) {
+  Coord? lerpTo(Coord other, double progress) {
+    if (other is Cartesian) {
+      return CartesianPolarMorph(other, this, 1 - progress);
+    }
     if (other is! Polar) return null;
     final angle = this.angle.lerpTo(other.angle, progress);
     final radius = this.radius.lerpTo(other.radius, progress);

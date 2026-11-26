@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'line_and_scatter_screen.dart';
-import 'monthly_temperatures_screen.dart';
+import 'monthly_weather_screen.dart';
 
 void main() => runApp(const Example2App());
 
@@ -19,14 +19,14 @@ class Example2App extends StatelessWidget {
           bottom: const TabBar(
             tabs: [
               Tab(text: 'Line + scatter'),
-              Tab(text: 'Polar'),
+              Tab(text: 'Weather'),
             ],
           ),
         ),
         body: const TabBarView(
           // Swiping would steal the drags that pan the chart.
           physics: NeverScrollableScrollPhysics(),
-          children: [LineAndScatterScreen(), MonthlyTemperaturesScreen()],
+          children: [LineAndScatterScreen(), MonthlyWeatherScreen()],
         ),
       ),
     ),

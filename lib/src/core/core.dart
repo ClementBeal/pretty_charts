@@ -41,7 +41,7 @@ abstract interface class Scale {
 /// of [plotArea].
 ///
 /// Each coordinate system has its own axes: `Cartesian(x:, y:)`,
-/// later `Polar(angle:, radius:)`, `Ternary(a:, b:, c:)`…
+/// `Polar(angle:, radius:)`, later `Ternary(a:, b:, c:)`…
 ///
 /// Marks are never stored in pixels: this is the only place where pixels
 /// appear. Resizing, zooming or switching to another coordinate system only
@@ -72,6 +72,32 @@ abstract interface class Coord {
   /// screen. When false, the chart cuts segments into small pieces so that
   /// they follow the coord: in polar, a straight line becomes a spiral.
   bool get preservesStraightLines;
+}
+
+/// A coord on its way from [from] (progress 0) to [to] (progress 1), drawn
+/// during a transition between two coords.
+///
+/// Axes made for one kind of coord use it to fade in and out: see
+/// [findCoord].
+abstract interface class CoordMorph implements Coord {
+  Coord get from;
+  Coord get to;
+  double get progress;
+}
+
+/// The [C] that [coord] shows, and how visible it is: fully in a [C], partly
+/// while morphing to or from one, not at all (null) in another coord.
+///
+/// What an axis made for one kind of coord uses to fade in and out:
+/// `findCoord<Cartesian>(coord)` for a Cartesian axis.
+({C coord, double opacity})? findCoord<C extends Coord>(Coord coord) {
+  if (coord is C) return (coord: coord, opacity: 1);
+  if (coord is! CoordMorph) return null;
+  final CoordMorph(:from, :to, :progress) = coord;
+  // Morphing between two [C], like a Cartesian reversing an axis: it stays.
+  if (to is C) return (coord: to, opacity: from is C ? 1 : progress);
+  if (from is C) return (coord: from, opacity: 1 - progress);
+  return null;
 }
 
 /// Something to draw, described as data. A mark does not draw itself: the
@@ -121,6 +147,27 @@ final class PointsMark extends Mark {
 
   /// In pixels.
   final double radius;
+}
+
+/// Filled rectangles: bars.
+///
+/// Their edges go through the coord like lines do: in polar, a bar becomes a
+/// slice.
+final class RectsMark extends Mark {
+  const RectsMark({
+    required super.key,
+    required this.corners,
+    required this.color,
+  });
+
+  /// Two opposite corners per rectangle, in data coordinates, interleaved:
+  /// `left0, bottom0, right0, top0, left1, bottom1, …`.
+  ///
+  /// Corners are points like any other: the chart fits its automatic scales
+  /// and animates them the same way.
+  final Float64List corners;
+
+  final Color color;
 }
 
 /// Turns data into marks. A line chart and a scatter chart are two layers;

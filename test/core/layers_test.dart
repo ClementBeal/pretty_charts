@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pretty_charts/src/core/bar_layer.dart';
 import 'package:pretty_charts/src/core/core.dart';
 import 'package:pretty_charts/src/core/line_layer.dart';
 import 'package:pretty_charts/src/core/scatter_layer.dart';
@@ -44,5 +45,24 @@ void main() {
     expect(points.positions, [1, 10, 2, 20]);
     expect(points.color, red);
     expect(points.radius, 6);
+  });
+
+  test('BarLayer builds a rectangle from the baseline per bar', () {
+    const layer = BarLayer(
+      key: 'rain',
+      x: [1, 2],
+      y: [10, -5],
+      color: red,
+      width: 0.5,
+    );
+
+    final marks = layer.build();
+
+    expect(marks, hasLength(1));
+    final rects = marks.single as RectsMark;
+    expect(rects.key, 'rain');
+    // left, bottom, right, top for each bar.
+    expect(rects.corners, [0.75, 0, 1.25, 10, 1.75, 0, 2.25, -5]);
+    expect(rects.color, red);
   });
 }

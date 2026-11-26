@@ -50,6 +50,24 @@ void main() {
       expect(halfway.strokeWidth, 2);
     });
 
+    test('moves bars halfway at progress 0.5', () {
+      final from = RectsMark(
+        key: 'a',
+        corners: Float64List.fromList([0, 0, 1, 10]),
+        color: black,
+      );
+      final to = RectsMark(
+        key: 'a',
+        corners: Float64List.fromList([0, 0, 1, 20]),
+        color: white,
+      );
+
+      final halfway = lerpMark(from, to, 0.5) as RectsMark;
+
+      expect(halfway.corners, [0, 0, 1, 15]);
+      expect(halfway.color, Color.lerp(black, white, 0.5));
+    });
+
     test('jumps to the new mark when the number of points differs', () {
       final from = points('a', [0, 0]);
       final to = points('a', [10, 10, 20, 20]);

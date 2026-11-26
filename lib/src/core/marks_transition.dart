@@ -11,8 +11,8 @@ import 'core.dart';
 /// - an old and a new mark with the same key move from one to the other. Two
 ///   lines with different numbers of points too: the one with fewer points
 ///   first gets extra points along its segments;
-/// - when they cannot move into each other (points whose number changed, a
-///   line that became points…), the old one fades out while the new one fades
+/// - when they cannot move into each other (points or bars whose number
+///   changed, a line that became points…), the old one fades out while the new one fades
 ///   in;
 /// - a new mark without an old one fades in, an old mark without a new one
 ///   fades out.
@@ -74,6 +74,11 @@ final class MarksTransition {
             color: mark.color.withValues(alpha: 0),
             radius: mark.radius,
           ),
+        RectsMark() => RectsMark(
+            key: mark.key,
+            corners: mark.corners,
+            color: mark.color.withValues(alpha: 0),
+          ),
       };
 
   static PathMark _copyPath(PathMark mark,
@@ -100,6 +105,8 @@ final class MarksTransition {
 bool canLerpMarks(Mark from, Mark to) => switch ((from, to)) {
       (final PointsMark start, final PointsMark end) =>
         start.positions.length == end.positions.length,
+      (final RectsMark start, final RectsMark end) =>
+        start.corners.length == end.corners.length,
       (final PathMark start, final PathMark end) =>
         start.points.length == end.points.length,
       _ => false,
@@ -122,6 +129,11 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         points: _lerpCoordinates(start.points, end.points, progress),
         color: Color.lerp(start.color, end.color, progress)!,
         strokeWidth: lerpDouble(start.strokeWidth, end.strokeWidth, progress)!,
+      ),
+    (final RectsMark start, final RectsMark end) => RectsMark(
+        key: end.key,
+        corners: _lerpCoordinates(start.corners, end.corners, progress),
+        color: Color.lerp(start.color, end.color, progress)!,
       ),
     _ => to,
   };

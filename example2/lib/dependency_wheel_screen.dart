@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 /// The messages the teams of a company send each other, as a dependency
 /// wheel: each team an arc, each pair of teams a ribbon.

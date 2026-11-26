@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 void main() {
   const red = Color(0xFFFF0000);

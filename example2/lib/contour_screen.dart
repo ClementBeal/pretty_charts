@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 /// Hills and valleys of a surface, as a contour plot: the "peaks" function
 /// of MATLAB, two hills and a valley.

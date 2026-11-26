@@ -1,45 +1,37 @@
-library pretty_charts;
+/// Charts like Matplotlib or Plotly: a [Chart] draws layers of data
+/// (lines, points, bars, pies, treemaps, contours…) in a coordinate system
+/// (Cartesian, Polar, Ternary), with axes around them, and animates every
+/// change from one to the next.
+library;
 
-export 'src/plots/line_plot/line_plot.dart' show LinePlot;
-export 'src/plots/line_plot/line_plot_data.dart' show LinePlotData, LineStyle;
-
-export 'src/plots/contour_plot/contour_plot.dart' show ContourPlot;
-export 'src/plots/contour_plot/contour_plot_data.dart' show ContourPlotData;
-
-export 'src/plots/bar_plot/bar_plot.dart' show BarPlot;
-export 'src/plots/bar_plot/bar_plot_data.dart' show BarPlotData;
-
-export 'src/axes/axes.dart' show CartesianAxes, AxesLimit, AxesBorder;
-
-export 'src/shared/color_maps/continuous_color_map.dart'
-    show ContinuousColorMap, blueGreenRedSquential, whiteBlueSquential;
-export 'src/shared/color_maps/qualitative_color_map.dart'
-    show QualitativeColorMap, pastel1, pastel17, pastel2;
-
-export 'src/plots/ternary_plot/ternary_plot.dart' show TernaryPlot;
-export 'src/plots/ternary_plot/ternary_plot_data.dart'
-    show TernaryPlotData, TernaryPlotAxes, TernaryPosition;
-
-export 'src/plots/pie_plot/pie_plot.dart' show PiePlot;
-export 'src/plots/pie_plot/pie_plot_data.dart' show PiePlotData;
-export 'src/plots/pie_plot//pie_plot_config.dart' show PiePlotConfig;
-
-export 'src/plots/scatter_plot/scatter_plot.dart' show ScatterPlot;
-export 'src/plots/scatter_plot/scatter_plot_data.dart' show ScatterPlotData;
-
-export 'src/plots/bubble_chart/bubble_chart.dart' show BubbleChart;
-export 'src/plots/bubble_chart/bubble_chart_data.dart' show BubbleChartData;
-
-export 'src/plots/dot_plot/dot_plot.dart' show DotPlot;
-export 'src/plots/dot_plot/dot_plot_data.dart' show DotPlotData;
-
-export 'src/plots/treemap_chart/treemap_chart.dart' show TreeMapChart;
-export 'src/plots/treemap_chart/treemap_chart_data.dart' show TreeMapChartData;
-
-export 'src/plots/dependency_wheel/dependency_wheel.dart'
-    show DependencyWheelChart;
-export 'src/plots/dependency_wheel/dependency_wheel_data.dart'
-    show DependencyWheelChartData;
-
-export 'src/layouts/grid_plot_layout.dart' show GridPlotLayout;
-export 'src/shared/chart_viewer.dart' show ChartInteraction;
+export 'src/core/axis_labels.dart' show TickFormat;
+export 'src/core/bar_layer.dart';
+export 'src/core/bubble_layer.dart';
+export 'src/core/blended_coord.dart';
+export 'src/core/cartesian.dart';
+export 'src/core/category_scale.dart';
+export 'src/core/cartesian_axis.dart';
+export 'src/core/cartesian_polar_morph.dart';
+export 'src/core/chart.dart';
+export 'src/core/chart_controller.dart';
+export 'src/core/color_bar.dart';
+export 'src/core/color_scale.dart';
+export 'src/core/contour_layer.dart';
+export 'src/core/core.dart';
+export 'src/core/dependency_wheel_layer.dart';
+export 'src/core/line_layer.dart';
+export 'src/core/legend.dart';
+export 'src/core/linear_scale.dart';
+export 'src/core/log_scale.dart';
+export 'src/core/number_format.dart';
+export 'src/core/pie_layer.dart';
+export 'src/core/polar.dart';
+export 'src/core/polar_axis.dart';
+export 'src/core/polygon_layer.dart';
+export 'src/core/scatter_layer.dart';
+export 'src/core/ternary.dart';
+export 'src/core/ternary_axis.dart';
+export 'src/core/text_layer.dart';
+export 'src/core/time_scale.dart';
+export 'src/core/treemap_layer.dart';
+export 'src/core/xy_layer.dart';

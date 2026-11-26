@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 /// The soil texture triangle: a soil is a mix of clay, sand and silt, and
 /// its class depends on their shares. Each class is a region of the

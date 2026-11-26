@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 /// A dot plot: one row per school, a dot for the salary of its graduates
 /// when they start, another ten years later, and a line between them.

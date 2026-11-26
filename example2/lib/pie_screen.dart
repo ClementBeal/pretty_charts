@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 /// The expenses of a household over a few months, as slices of a pie.
 ///

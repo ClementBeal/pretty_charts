@@ -13,7 +13,7 @@ import 'dart:ui';
 
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 void main() => runApp(const MaterialApp(home: BenchmarkScreen()));
 

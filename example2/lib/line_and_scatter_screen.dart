@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 /// A curve and noisy samples around it, to try the transitions and the zoom:
 /// - "Next curve": the line morphs into a curve with another number of points,

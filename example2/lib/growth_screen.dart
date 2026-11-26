@@ -1,7 +1,7 @@
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:pretty_charts/pretty_charts_next.dart';
+import 'package:pretty_charts/pretty_charts.dart';
 
 /// Made-up growth of two bacterial strains over a day, to show dates, a log
 /// scale, axis titles, a grid, a legend and tooltips.

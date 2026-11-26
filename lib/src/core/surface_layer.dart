@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'color_scale.dart';
 import 'contours.dart';
 import 'core.dart';
+import 'linear_scale.dart';
 
 /// A height at each point of a grid, as a surface over x and y in a
 /// `Cartesian3D`: hills and valleys, colored by height and lit from the
@@ -38,6 +39,10 @@ import 'core.dart';
 /// The pointer hits the point of the grid nearest to it on the cell in
 /// front: its [ChartHit] has its x, y and z, the height.
 ///
+/// With [contours], lines are drawn on the surface at round heights, as on
+/// a map of altitudes; a `ContourLayer` of the same function draws them on
+/// the floor of the box.
+///
 /// When the heights change, the surface moves to its new shape, as long as
 /// the grid has as many points; else the old surface fades out as the new
 /// one fades in.
@@ -52,6 +57,11 @@ final class SurfaceLayer extends ChartLayer {
     this.colorRange,
     this.meshColor,
     this.meshWidth = 0.5,
+    this.contours = false,
+    this.levelCount = 10,
+    this.levels,
+    this.contourColor = const Color(0x99FFFFFF),
+    this.contourWidth = 1,
     this.label,
   })  : _values = values,
         _columns = columns,
@@ -69,6 +79,11 @@ final class SurfaceLayer extends ChartLayer {
     this.colorRange,
     this.meshColor,
     this.meshWidth = 0.5,
+    this.contours = false,
+    this.levelCount = 10,
+    this.levels,
+    this.contourColor = const Color(0x99FFFFFF),
+    this.contourWidth = 1,
     this.label,
   })  : _function = function,
         _resolution = resolution,
@@ -104,6 +119,23 @@ final class SurfaceLayer extends ChartLayer {
   /// In pixels.
   final double meshWidth;
 
+  /// Whether lines are drawn on the surface where it crosses its levels:
+  /// its contours, as on a map of altitudes.
+  final bool contours;
+
+  /// About how many levels to draw a line at, at round values between the
+  /// lowest height and the highest, like the ticks of an axis.
+  final int levelCount;
+
+  /// The heights to draw a line at, instead of [levelCount] round ones.
+  final List<double>? levels;
+
+  /// The color of the lines of the levels.
+  final Color contourColor;
+
+  /// In pixels.
+  final double contourWidth;
+
   /// The name of the layer in a `ChartLegend`; left out of it when null.
   final String? label;
 
@@ -133,6 +165,27 @@ final class SurfaceLayer extends ChartLayer {
       max = math.max(max, value);
     }
     return min <= max ? (min: min, max: max) : null;
+  }
+
+  /// The heights the lines of the contours are drawn at, in ascending order:
+  /// [levels], or [levelCount] round values strictly between the lowest
+  /// height and the highest. None without [contours].
+  List<double> get contourLevels => _levelsOf(_grid.values);
+
+  List<double> _levelsOf(Float64List values) {
+    if (!contours) return const [];
+    if (levels case final levels?) {
+      return [
+        for (final level in levels)
+          if (level.isFinite) level,
+      ]..sort();
+    }
+    final range = _rangeOf(values);
+    if (range == null || range.min == range.max) return const [];
+    return [
+      for (final tick in LinearScale(range.min, range.max).ticks(levelCount))
+        if (tick > range.min && tick < range.max) tick,
+    ];
   }
 
   @override
@@ -169,6 +222,9 @@ final class SurfaceLayer extends ChartLayer {
         colors: [for (final value in values) colorOf(value)],
         meshColor: meshColor,
         meshWidth: meshWidth,
+        levels: _levelsOf(values),
+        levelColor: contourColor,
+        levelWidth: contourWidth,
       ),
     ];
   }

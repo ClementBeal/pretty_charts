@@ -71,14 +71,21 @@ Column(children: [
 | Scatter          | `ScatterLayer`         | `Cartesian`, `Polar`, `Ternary` |
 | Bubble           | `BubbleLayer`          | `Cartesian`                     |
 | Bar              | `BarLayer`             | `Cartesian`, `Polar`            |
+| Area, stacked areas | `AreaLayer`, `StackedAreaLayer` | `Cartesian`           |
+| Histogram        | `HistogramLayer`       | `Cartesian`                     |
+| Box plot         | `BoxPlotLayer`         | `Cartesian`                     |
+| Error bars       | `ErrorBarLayer`        | `Cartesian`                     |
 | Pie, donut       | `PieLayer`             | `Polar`                         |
 | Dot plot         | `ScatterLayer`         | `Cartesian` with `CategoryScale` |
 | Ternary plot     | `PolygonLayer`, `ScatterLayer` | `Ternary`               |
 | Treemap          | `TreemapLayer`         | `Cartesian`                     |
 | Dependency wheel | `DependencyWheelLayer` | `Polar`                         |
 | Contour plot     | `ContourLayer`         | `Cartesian`, `Cartesian3D` (on the floor) |
-| Surface (3D)     | `SurfaceLayer`         | `Cartesian3D`, `Cartesian` (heatmap) |
+| Surface (3D)     | `SurfaceLayer`, with contours | `Cartesian3D`, `Cartesian` (heatmap) |
 | 3D scatter       | `Scatter3DLayer`       | `Cartesian3D`                   |
 | 3D line          | `Line3DLayer`          | `Cartesian3D`                   |
 
-Texts can be written at data points with a `TextLayer`.
+Texts can be written at data points with a `TextLayer`. A `ColorBar` shows
+what the colors of a contour plot or a surface stand for. In a
+`Cartesian3D`, 3D scatters and lines can cast their shadows on the walls of
+the box.

@@ -86,6 +86,21 @@ void main() {
       expect(coord.zoomed(Offset.zero, 2, plotArea).camera.zoom, 2);
     });
 
+    test('casts the shadows on the walls the camera sees behind', () {
+      // At -60°, the camera is on the side of the largest x and the
+      // smallest y, above.
+      final coord = box();
+      expect(
+        [for (var axis = 0; axis < 3; axis++) coord.wallBehind(axis)],
+        [0, 10, 0],
+      );
+      final below = box(const Camera(azimuth: 120, elevation: -30));
+      expect(
+        [for (var axis = 0; axis < 3; axis++) below.wallBehind(axis)],
+        [10, 0, 10],
+      );
+    });
+
     test('fits its three scales to the data', () {
       final fitted = Cartesian3D(
         x: LinearScale.auto(),
@@ -144,6 +159,22 @@ void main() {
       final morph = cartesian.lerpTo(box(), 0.25)!;
       expect(findCoords<Cartesian>(morph).single.opacity, 0.75);
       expect(findCoords<Cartesian3D>(morph).single.opacity, 0.25);
+    });
+  });
+
+  group('SurfaceLayer', () {
+    test('with contours, has lines at round heights between its ends', () {
+      const layer = SurfaceLayer(
+        key: 's',
+        values: [0, 3, 7, 10],
+        columns: 2,
+        x: (min: 0, max: 1),
+        y: (min: 0, max: 1),
+        contours: true,
+        levelCount: 5,
+      );
+      expect(layer.contourLevels, [2, 4, 6, 8]);
+      expect((layer.build().single as SurfaceMark).levels, [2, 4, 6, 8]);
     });
   });
 
@@ -352,6 +383,51 @@ void main() {
         expect(pixels.getUint8(offset), greaterThan(200), reason: '$pixel');
         expect(pixels.getUint8(offset + 2), lessThan(50), reason: '$pixel');
       }
+    });
+
+    testWidgets('casts the shadow of a point on the floor', (tester) async {
+      const area = Rect.fromLTWH(0, 0, 400, 300);
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: key,
+              child: SizedBox(
+                width: 400,
+                height: 300,
+                child: Chart(
+                  coord: box(),
+                  layers: const [
+                    Scatter3DLayer(
+                      key: 'point',
+                      x: [5],
+                      y: [5],
+                      z: [8],
+                      color: red,
+                      radius: 8,
+                      shadows: true,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final pixels = (await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        return (await image.toByteData())!;
+      }))!;
+      final shadow = box().project3D(5, 5, 0, area).pixel;
+      final offset = (shadow.dy.round() * 400 + shadow.dx.round()) * 4;
+      // Red, faded: some red, no green.
+      expect(pixels.getUint8(offset + 3), inInclusiveRange(1, 254));
+      expect(pixels.getUint8(offset + 1), 0);
     });
 
     testWidgets('rotates when dragged', (tester) async {

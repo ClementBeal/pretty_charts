@@ -18,6 +18,7 @@ final class Scatter3DLayer<T> extends XYZLayer<T> {
     this.colors,
     this.label,
     this.radius = 4,
+    this.shadows = false,
   });
 
   const Scatter3DLayer.from(
@@ -30,6 +31,7 @@ final class Scatter3DLayer<T> extends XYZLayer<T> {
     this.colors,
     this.label,
     this.radius = 4,
+    this.shadows = false,
   }) : super.from();
 
   /// The color of every point when [colors] is null, and of the layer in a
@@ -45,6 +47,11 @@ final class Scatter3DLayer<T> extends XYZLayer<T> {
 
   /// In pixels, whatever the depth.
   final double radius;
+
+  /// Whether each point casts a shadow on the walls behind the data: where
+  /// it is along the two other axes, seen on each wall. They show the
+  /// depth of the points, and their x and y, x and z, y and z, at a glance.
+  final bool shadows;
 
   @override
   LegendEntry? get legendEntry => switch (label) {
@@ -69,6 +76,7 @@ final class Scatter3DLayer<T> extends XYZLayer<T> {
         color: color,
         colors: colors,
         radius: radius,
+        shadows: shadows,
       ),
     ];
   }

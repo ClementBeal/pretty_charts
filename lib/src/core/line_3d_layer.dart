@@ -18,6 +18,7 @@ final class Line3DLayer<T> extends XYZLayer<T> {
     required this.color,
     this.label,
     this.strokeWidth = 2,
+    this.shadows = false,
   });
 
   const Line3DLayer.from(
@@ -29,6 +30,7 @@ final class Line3DLayer<T> extends XYZLayer<T> {
     required this.color,
     this.label,
     this.strokeWidth = 2,
+    this.shadows = false,
   }) : super.from();
 
   final Color color;
@@ -38,6 +40,10 @@ final class Line3DLayer<T> extends XYZLayer<T> {
 
   /// In pixels.
   final double strokeWidth;
+
+  /// Whether the line casts a shadow on the walls behind the data: the line
+  /// seen along each axis.
+  final bool shadows;
 
   @override
   LegendEntry? get legendEntry => switch (label) {
@@ -52,6 +58,7 @@ final class Line3DLayer<T> extends XYZLayer<T> {
           points: interleaved3DValues(),
           color: color,
           strokeWidth: strokeWidth,
+          shadows: shadows,
         ),
       ];
 }

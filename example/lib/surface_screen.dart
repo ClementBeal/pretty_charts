@@ -11,7 +11,10 @@ import 'package:pretty_charts/pretty_charts.dart';
 /// - "Move the hills": the surface changes shape;
 /// - the color scale changes in turn: viridis, magma, blue to red;
 /// - "Mesh": lines along the grid of the surface;
-/// - "Contours": the levels of the surface drawn on the floor of the box;
+/// - "Contours on the surface": lines where the surface crosses round
+///   heights, as on a map of altitudes;
+/// - "Contours on the floor": the same levels, drawn on the floor of the
+///   box;
 /// - "Perspective": the near corners look larger, or the edges stay
 ///   parallel;
 /// - the cameras: from the front, from the side, from above, from below;
@@ -30,6 +33,7 @@ class _SurfaceScreenState extends State<SurfaceScreen> {
   var _scale = 0;
   var _mesh = false;
   var _contours = false;
+  var _surfaceContours = false;
   var _perspective = true;
   var _camera = 0;
 
@@ -67,6 +71,16 @@ class _SurfaceScreenState extends State<SurfaceScreen> {
         ? (double x, double y) => _peaks(y * 0.8 - 0.4, x * 0.8 + 0.3)
         : _peaks;
     const range = (min: -3.0, max: 3.0);
+    final surface = SurfaceLayer.function(
+      function,
+      key: 'peaks',
+      x: range,
+      y: range,
+      resolution: _mesh ? 30 : 50,
+      colorScale: colorScale,
+      meshColor: _mesh ? const Color(0x59000000) : null,
+      contours: _surfaceContours,
+    );
 
     return Padding(
       padding: const EdgeInsets.all(24),
@@ -105,7 +119,12 @@ class _SurfaceScreenState extends State<SurfaceScreen> {
                 onSelected: (value) => setState(() => _mesh = value),
               ),
               FilterChip(
-                label: const Text('Contours'),
+                label: const Text('Contours on the surface'),
+                selected: _surfaceContours,
+                onSelected: (value) => setState(() => _surfaceContours = value),
+              ),
+              FilterChip(
+                label: const Text('Contours on the floor'),
                 selected: _contours,
                 onSelected: (value) => setState(() => _contours = value),
               ),
@@ -127,6 +146,8 @@ class _SurfaceScreenState extends State<SurfaceScreen> {
             ],
           ),
           const SizedBox(height: 12),
+          ColorBar.ofSurface(surface),
+          const SizedBox(height: 8),
           Expanded(
             child: Chart(
               transition: const ChartTransition(
@@ -165,15 +186,7 @@ class _SurfaceScreenState extends State<SurfaceScreen> {
                     filled: false,
                     colorScale: colorScale,
                   ),
-                SurfaceLayer.function(
-                  function,
-                  key: 'peaks',
-                  x: range,
-                  y: range,
-                  resolution: _mesh ? 30 : 50,
-                  colorScale: colorScale,
-                  meshColor: _mesh ? const Color(0x59000000) : null,
-                ),
+                surface,
               ],
             ),
           ),

@@ -143,6 +143,11 @@ abstract interface class Coord3D implements Coord {
     double thirdAxisValue,
     Rect plotArea,
   );
+
+  /// Where the wall of the space behind the data is along the axis [axis]
+  /// (0, 1 or 2, in the declaration order of the axes), as the camera sees
+  /// it: the start of the axis or its end. Seen from above, the floor.
+  double wallBehind(int axis);
 }
 
 /// A coord on its way from [from] (progress 0) to [to] (progress 1), drawn
@@ -475,6 +480,7 @@ final class Points3DMark extends Mark3D {
     required this.color,
     this.colors,
     this.radius = 4,
+    this.shadows = false,
     super.opacity,
   });
 
@@ -490,6 +496,10 @@ final class Points3DMark extends Mark3D {
   /// In pixels, whatever the depth.
   final double radius;
 
+  /// Whether each point casts a shadow on the walls behind the data, in a
+  /// [Coord3D]: where it is along the two other axes, seen on each wall.
+  final bool shadows;
+
   int get length => positions.length ~/ 3;
 
   Color colorAt(int index) => colors?[index] ?? color;
@@ -501,6 +511,7 @@ final class Points3DMark extends Mark3D {
         color: color,
         colors: colors,
         radius: radius,
+        shadows: shadows,
         opacity: opacity,
       );
 }
@@ -512,16 +523,22 @@ final class Path3DMark extends Mark3D {
     required this.points,
     required this.color,
     this.strokeWidth = 2,
+    this.shadows = false,
     super.opacity,
   });
 
-  /// Data coordinates, interleaved: `x0, y0, z0, x1, y1, z1, …`.
+  /// Data coordinates, interleaved: `x0, y0, z0, x1, y1, z1, …`. NaN
+  /// breaks the line.
   final Float64List points;
 
   final Color color;
 
   /// In pixels.
   final double strokeWidth;
+
+  /// Whether the line casts a shadow on the walls behind the data, in a
+  /// [Coord3D], like [Points3DMark.shadows].
+  final bool shadows;
 
   int get length => points.length ~/ 3;
 
@@ -531,6 +548,7 @@ final class Path3DMark extends Mark3D {
         points: points,
         color: color,
         strokeWidth: strokeWidth,
+        shadows: shadows,
         opacity: opacity,
       );
 }
@@ -550,6 +568,9 @@ final class SurfaceMark extends Mark3D {
     required this.colors,
     this.meshColor,
     this.meshWidth = 0.5,
+    this.levels = const [],
+    this.levelColor = const Color(0x99FFFFFF),
+    this.levelWidth = 1,
     super.opacity,
   });
 
@@ -579,6 +600,16 @@ final class SurfaceMark extends Mark3D {
   /// In pixels.
   final double meshWidth;
 
+  /// The heights to draw a line at on the surface, where it crosses them:
+  /// its contours, as on a map of altitudes.
+  final List<double> levels;
+
+  /// The color of the lines of [levels].
+  final Color levelColor;
+
+  /// In pixels.
+  final double levelWidth;
+
   /// The x of the column [column].
   double xAt(int column) =>
       columns < 2 ? x.min : x.min + (x.max - x.min) * column / (columns - 1);
@@ -597,6 +628,9 @@ final class SurfaceMark extends Mark3D {
         colors: colors,
         meshColor: meshColor,
         meshWidth: meshWidth,
+        levels: levels,
+        levelColor: levelColor,
+        levelWidth: levelWidth,
         opacity: opacity,
       );
 }

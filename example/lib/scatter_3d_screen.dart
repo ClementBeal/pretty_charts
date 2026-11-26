@@ -10,6 +10,8 @@ import 'package:pretty_charts/pretty_charts.dart';
 /// - "New sample": the points move to new places;
 /// - "Color by height": each point takes the color of its z, from viridis;
 /// - "Spiral": the line shows or hides;
+/// - "Shadows": each point and the spiral cast a shadow on the walls
+///   behind them, which shows where they are along each pair of axes;
 /// - drag to turn the box, pinch or scroll to zoom, double-tap to go back;
 /// - hover a point for its values: a point in front of another one wins.
 class Scatter3DScreen extends StatefulWidget {
@@ -35,6 +37,7 @@ class _Scatter3DScreenState extends State<Scatter3DScreen> {
   var _is3D = true;
   var _byHeight = false;
   var _spiral = true;
+  var _shadows = false;
   late var _samples = _drawSamples();
 
   /// x, y and z of the points of each cloud.
@@ -84,6 +87,7 @@ class _Scatter3DScreenState extends State<Scatter3DScreen> {
               ? [for (final z in _samples[i].z) colorOf(z)]
               : null,
           radius: 3.5,
+          shadows: _shadows,
         ),
       if (_spiral)
         Line3DLayer(
@@ -94,6 +98,7 @@ class _Scatter3DScreenState extends State<Scatter3DScreen> {
           z: [for (final t in spiral) -1.5 + t / (2 * math.pi) * 2.5],
           color: const Color(0xFFD62728),
           strokeWidth: 2.5,
+          shadows: _shadows,
         ),
     ];
 
@@ -126,6 +131,11 @@ class _Scatter3DScreenState extends State<Scatter3DScreen> {
                 label: const Text('Color by height'),
                 selected: _byHeight,
                 onSelected: (value) => setState(() => _byHeight = value),
+              ),
+              FilterChip(
+                label: const Text('Shadows'),
+                selected: _shadows,
+                onSelected: (value) => setState(() => _shadows = value),
               ),
               FilterChip(
                 label: const Text('Spiral'),

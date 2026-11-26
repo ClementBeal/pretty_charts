@@ -220,6 +220,19 @@ final class Cartesian3D implements Coord3D {
     );
   }
 
+  @override
+  double wallBehind(int axis) {
+    final view = _view;
+    final (scale, towardsCamera) = switch (axis) {
+      0 => (x, view.backX),
+      1 => (y, view.backY),
+      _ => (z, view.backZ),
+    };
+    // The camera is on the side of the end of the axis: the wall at its
+    // start is behind.
+    return scale.denormalize(towardsCamera > 0 ? 0 : 1);
+  }
+
   static const _behindCamera =
       (pixel: Offset(double.nan, double.nan), depth: double.nan);
 
@@ -460,6 +473,9 @@ final class Cartesian3DMorph implements CoordMorph, Coord3D {
     Rect plotArea,
   ) =>
       _on.project3D(xValue, yValue, zValue, plotArea);
+
+  @override
+  double wallBehind(int axis) => _on.wallBehind(axis);
 
   @override
   Path? clip(Rect plotArea) => null;

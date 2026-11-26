@@ -4,8 +4,10 @@
 /// around them, and animates every change from one to the next.
 library;
 
+export 'src/core/area_layer.dart';
 export 'src/core/axis_labels.dart' show TickFormat;
 export 'src/core/bar_layer.dart';
+export 'src/core/box_plot_layer.dart';
 export 'src/core/bubble_layer.dart';
 export 'src/core/blended_coord.dart';
 export 'src/core/cartesian.dart';
@@ -21,6 +23,8 @@ export 'src/core/color_scale.dart';
 export 'src/core/contour_layer.dart';
 export 'src/core/core.dart';
 export 'src/core/dependency_wheel_layer.dart';
+export 'src/core/error_bar_layer.dart';
+export 'src/core/histogram_layer.dart';
 export 'src/core/line_layer.dart';
 export 'src/core/legend.dart';
 export 'src/core/line_3d_layer.dart';

@@ -559,6 +559,7 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         color: Color.lerp(start.color, end.color, progress)!,
         colors: _lerpColorList(start.colors, end.colors, progress),
         radius: lerpDouble(start.radius, end.radius, progress)!,
+        shadows: end.shadows,
         opacity: lerpDouble(start.opacity, end.opacity, progress)!,
       ),
     (final Path3DMark start, final Path3DMark end) => Path3DMark(
@@ -566,6 +567,7 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         points: _lerpCoordinates(start.points, end.points, progress),
         color: Color.lerp(start.color, end.color, progress)!,
         strokeWidth: lerpDouble(start.strokeWidth, end.strokeWidth, progress)!,
+        shadows: end.shadows,
         opacity: lerpDouble(start.opacity, end.opacity, progress)!,
       ),
     (final SurfaceMark start, final SurfaceMark end) => SurfaceMark(
@@ -584,6 +586,15 @@ Mark lerpMark(Mark from, Mark to, double progress) {
           (null, null) => null,
         },
         meshWidth: lerpDouble(start.meshWidth, end.meshWidth, progress)!,
+        // As many levels: the lines move with them; otherwise the new ones.
+        levels: start.levels.length == end.levels.length
+            ? [
+                for (var i = 0; i < end.levels.length; i++)
+                  lerpDouble(start.levels[i], end.levels[i], progress)!,
+              ]
+            : end.levels,
+        levelColor: Color.lerp(start.levelColor, end.levelColor, progress)!,
+        levelWidth: lerpDouble(start.levelWidth, end.levelWidth, progress)!,
         opacity: lerpDouble(start.opacity, end.opacity, progress)!,
       ),
     _ => to,

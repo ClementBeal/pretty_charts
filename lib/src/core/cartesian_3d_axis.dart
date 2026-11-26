@@ -163,13 +163,10 @@ enum _Axis {
 final class _Box {
   _Box(this.axis, this.cartesian3D, this.coord, this.plotArea) {
     for (final axis in _Axis.values) {
-      // The side of the box farther from the camera along that axis: the
-      // floor, seen from above.
-      final (start, end) = (
-        _depthOfWall(axis, 0),
-        _depthOfWall(axis, 1),
-      );
-      _backSides[axis.index] = end > start ? 1 : 0;
+      // Where the marks cast their shadows: the floor, seen from above.
+      final behind = coord.wallBehind(axis.index);
+      _backSides[axis.index] =
+          axis.scaleOf(cartesian3D).normalize(behind) > 0.5 ? 1 : 0;
     }
   }
 
@@ -212,12 +209,6 @@ final class _Box {
         _Axis.x => (_Axis.y, _Axis.z),
         _Axis.y => (_Axis.x, _Axis.z),
         _Axis.z => (_Axis.x, _Axis.y),
-      };
-
-  double _depthOfWall(_Axis axis, double side) => switch (axis) {
-        _Axis.x => _at(side, 0.5, 0.5).depth,
-        _Axis.y => _at(0.5, side, 0.5).depth,
-        _Axis.z => _at(0.5, 0.5, side).depth,
       };
 
   void paint(Canvas canvas) {

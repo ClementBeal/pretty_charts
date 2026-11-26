@@ -18,13 +18,15 @@ class Example2App extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'pretty_charts next',
+    title: 'Pretty Charts',
     home: DefaultTabController(
       length: 10,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('pretty_charts next'),
+          title: const Text('Pretty Charts'),
           bottom: const TabBar(
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: 'Line + scatter'),
               Tab(text: 'Weather'),

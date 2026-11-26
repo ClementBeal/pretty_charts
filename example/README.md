@@ -1,9 +1,10 @@
-# example2
+# Pretty Charts demo
 
-Playground for the new pretty_charts API (`package:pretty_charts/pretty_charts_next.dart`).
+Every kind of chart of `package:pretty_charts`, one per tab, with buttons to
+change their data and see them animate.
 
 ```bash
-cd example2
+cd example
 flutter run -d macos   # or -d chrome
 ```
 
@@ -14,6 +15,6 @@ and morphing into polar, then prints the frame times and quits. Run it in
 profile mode, which performs like release but still reports timings:
 
 ```bash
-cd example2
+cd example
 flutter run --profile -d macos -t lib/benchmark.dart
 ```

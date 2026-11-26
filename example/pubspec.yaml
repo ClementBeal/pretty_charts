@@ -1,5 +1,5 @@
-name: example2
-description: "A new Flutter project."
+name: example
+description: "The demo of pretty_charts."
 publish_to: 'none'
 version: 0.1.0+1
 

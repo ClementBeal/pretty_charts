@@ -2,12 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pretty_charts/src/core/cartesian.dart';
-import 'package:pretty_charts/src/core/cartesian_axis.dart';
-import 'package:pretty_charts/src/core/chart.dart';
-import 'package:pretty_charts/src/core/line_layer.dart';
-import 'package:pretty_charts/src/core/linear_scale.dart';
-import 'package:pretty_charts/src/core/scatter_layer.dart';
+import 'package:pretty_charts/pretty_charts_next.dart';
 
 void main() {
   const blue = Color(0xFF0000FF);
@@ -190,6 +185,97 @@ void main() {
       expect(find.byType(Chart), paintsPointAtScreenY(100 - 100 * 10 / 15));
 
       // With y up to 20, y = 10 is in the middle.
+      await tester.pumpAndSettle();
+      expect(find.byType(Chart), paintsPointAtScreenY(50));
+    });
+
+    testWidgets('fits automatic scales to the data, and follows new data',
+        (tester) async {
+      Widget pointAt(double y) => Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: 100,
+                height: 100,
+                child: Chart(
+                  coord: Cartesian(
+                    x: const LinearScale(0, 10),
+                    y: LinearScale.auto(),
+                  ),
+                  transition: const ChartTransition(
+                    duration: Duration(milliseconds: 400),
+                    curve: Curves.linear,
+                  ),
+                  layers: [
+                    ScatterLayer(
+                      key: 'points',
+                      x: const [2, 8],
+                      y: [-1, y],
+                      color: red,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+      // Data from -1 to 1: the y axis goes from -1.5 to 1.5.
+      await tester.pumpWidget(pointAt(1));
+      expect(
+        find.byType(Chart),
+        paintsPointAtScreenY(100 - 100 * (-1 + 1.5) / 3),
+      );
+
+      // Data from -1 to 3: the y axis goes from -2 to 4, animated.
+      await tester.pumpWidget(pointAt(3));
+      await tester.pump(const Duration(milliseconds: 200));
+      // Halfway, the axis goes from -1.75 to 2.75.
+      expect(
+        find.byType(Chart),
+        paintsPointAtScreenY(100 - 100 * (-1 + 1.75) / 4.5),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(Chart),
+        paintsPointAtScreenY(100 - 100 * (-1 + 2) / 6),
+      );
+    });
+
+    testWidgets('morphs from a Cartesian to a Polar', (tester) async {
+      const cartesian = Cartesian(
+        x: LinearScale(0, 4),
+        y: LinearScale(0, 10),
+      );
+      const polar = Polar(angle: LinearScale(0, 4), radius: LinearScale(0, 10));
+      Widget pointIn(Coord coord) => Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: 100,
+                height: 100,
+                child: Chart(
+                  coord: coord,
+                  transition: const ChartTransition(
+                    duration: Duration(milliseconds: 400),
+                    curve: Curves.linear,
+                  ),
+                  layers: const [
+                    ScatterLayer(key: 'point', x: [1], y: [10], color: red),
+                  ],
+                ),
+              ),
+            ),
+          );
+
+      // (1, 10) is at the top in Cartesian (screen y 0), at the right edge
+      // of the circle in Polar (screen y 50).
+      await tester.pumpWidget(pointIn(cartesian));
+      expect(find.byType(Chart), paintsPointAtScreenY(0));
+
+      await tester.pumpWidget(pointIn(polar));
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(Chart), paintsPointAtScreenY(25));
+
       await tester.pumpAndSettle();
       expect(find.byType(Chart), paintsPointAtScreenY(50));
     });

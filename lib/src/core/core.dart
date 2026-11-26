@@ -3,6 +3,9 @@ import 'dart:ui';
 
 import 'package:flutter/painting.dart' show EdgeInsets;
 
+/// The smallest and largest values of the data along one axis.
+typedef DataRange = ({double min, double max});
+
 /// Converts a data value into a position between 0 and 1, and back.
 ///
 /// Example: with a domain of 1990..2000, `normalize(1995)` returns 0.5.
@@ -27,6 +30,11 @@ abstract interface class Scale {
   /// This scale moved so that the content moves by [distance], a fraction of
   /// the visible range (0.1 moves the content by a tenth of the axis).
   Scale panned(double distance);
+
+  /// The scale to use for data spanning [range] (null when there is no
+  /// data). A scale with a fixed domain returns itself; an automatic one
+  /// returns a scale with a domain computed from [range].
+  Scale fitToData(DataRange? range);
 }
 
 /// A coordinate system: owns its scales and converts a data point into a pixel
@@ -55,6 +63,15 @@ abstract interface class Coord {
 
   /// This coord moved so that the content follows a drag of [delta] pixels.
   Coord panned(Offset delta, Rect plotArea);
+
+  /// This coord with its scales fitted to the data: [firstAxis] and
+  /// [secondAxis] are the ranges of the data along its axes.
+  Coord fitToData(DataRange? firstAxis, DataRange? secondAxis);
+
+  /// Whether a straight segment between two data points stays straight on
+  /// screen. When false, the chart cuts segments into small pieces so that
+  /// they follow the coord: in polar, a straight line becomes a spiral.
+  bool get preservesStraightLines;
 }
 
 /// Something to draw, described as data. A mark does not draw itself: the
@@ -116,10 +133,11 @@ abstract class ChartLayer {
   List<Mark> build();
 }
 
-/// Explains the plot around it: a line, ticks and labels on one side.
+/// Explains the plot: a line, ticks and labels on one side, or a grid.
 ///
 /// Axes are what decide the margins: the chart asks each axis how much room it
-/// needs with [measure], and the plot area is what remains.
+/// needs with [measure], and the plot area is what remains. They are painted
+/// under the marks.
 abstract class ChartAxis {
   const ChartAxis();
 

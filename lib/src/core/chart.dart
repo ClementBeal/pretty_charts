@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'blended_coord.dart';
 import 'chart_controller.dart';
 import 'core.dart';
 import 'marks_transition.dart';
@@ -252,7 +253,7 @@ class RenderChart extends RenderBox {
     required List<ChartLayer> layers,
     required AnimationController animation,
     required Curve curve,
-  })  : _coord = coord,
+  })  : _coordAsGiven = coord,
         _axes = axes,
         _layers = layers,
         _animation = animation,
@@ -260,10 +261,16 @@ class RenderChart extends RenderBox {
     _targetMarks = _buildMarks(layers);
     _marksTransition = MarksTransition.none(_targetMarks);
     _marksOnScreen = _targetMarks;
+    _coord = _fitToMarks(coord, _targetMarks);
+    _marginsTo = _measureAxes(_coord);
+    _marginsFrom = _marginsTo;
   }
 
-  /// The coord to reach.
-  Coord _coord;
+  /// The coord given by the widget, possibly with automatic scales.
+  Coord _coordAsGiven;
+
+  /// The coord to reach: [_coordAsGiven] fitted to the marks to reach.
+  late Coord _coord;
 
   /// The coord the current transition started from, or null when the coord
   /// is not animated.
@@ -271,14 +278,16 @@ class RenderChart extends RenderBox {
 
   /// Moves to [value], animated or immediately.
   void setCoord(Coord value, {required bool animate}) {
-    if (value == _coord) return;
+    if (value == _coordAsGiven) return;
+    _coordAsGiven = value;
+    final fitted = _fitToMarks(value, _targetMarks);
     if (animate) {
-      _startTransition(coord: value);
+      _startTransition(coord: fitted);
     } else {
-      _coord = value;
+      _coord = fitted;
       _coordFrom = null;
+      _marginsTo = _measureAxes(fitted);
     }
-    // New scales mean new tick labels, which may need more or less room.
     markNeedsLayout();
   }
 
@@ -286,15 +295,72 @@ class RenderChart extends RenderBox {
   Coord get coordOnScreen {
     final from = _coordFrom;
     if (from == null) return _coord;
-    return from.lerpTo(_coord, _progress) ?? _coord;
+    final progress = _progress;
+    return from.lerpTo(_coord, progress) ??
+        BlendedCoord(from, _coord, progress);
+  }
+
+  /// Fits the automatic scales of [coord] to the data of [marks].
+  static Coord _fitToMarks(Coord coord, List<Mark> marks) {
+    var (firstMin, firstMax) = (double.infinity, double.negativeInfinity);
+    var (secondMin, secondMax) = (double.infinity, double.negativeInfinity);
+    for (final mark in marks) {
+      final coordinates = switch (mark) {
+        PathMark() => mark.points,
+        PointsMark() => mark.positions,
+      };
+      for (var i = 0; i < coordinates.length; i += 2) {
+        final (first, second) = (coordinates[i], coordinates[i + 1]);
+        if (!first.isFinite || !second.isFinite) continue;
+        firstMin = math.min(firstMin, first);
+        firstMax = math.max(firstMax, first);
+        secondMin = math.min(secondMin, second);
+        secondMax = math.max(secondMax, second);
+      }
+    }
+    // No finite data point: the ranges stay empty.
+    final hasData = firstMin <= firstMax;
+    return coord.fitToData(
+      hasData ? (min: firstMin, max: firstMax) : null,
+      hasData ? (min: secondMin, max: secondMax) : null,
+    );
   }
 
   List<ChartAxis> _axes;
   set axes(List<ChartAxis> value) {
     if (listEquals(value, _axes)) return;
     _axes = value;
+    _marginsTo = _measureAxes(_coord);
+    _marginsFrom = _marginsTo;
     markNeedsLayout();
   }
+
+  /// Room the axes need around the plot area in [coord].
+  EdgeInsets _measureAxes(Coord coord) {
+    var margins = EdgeInsets.zero;
+    for (final axis in _axes) {
+      final needed = axis.measure(coord);
+      // Axes share the corners: the bottom axis and the left axis both need
+      // room in the bottom left corner, but the same room.
+      margins = EdgeInsets.fromLTRB(
+        math.max(margins.left, needed.left),
+        math.max(margins.top, needed.top),
+        math.max(margins.right, needed.right),
+        math.max(margins.bottom, needed.bottom),
+      );
+    }
+    return margins;
+  }
+
+  /// The margins when the current transition started, and the ones the coord
+  /// to reach needs. They are interpolated with the coord, so that the plot
+  /// area changes smoothly instead of following each tick label.
+  late EdgeInsets _marginsFrom;
+  late EdgeInsets _marginsTo;
+
+  EdgeInsets get _marginsOnScreen => _coordFrom == null
+      ? _marginsTo
+      : EdgeInsets.lerp(_marginsFrom, _marginsTo, _progress)!;
 
   final AnimationController _animation;
 
@@ -319,15 +385,21 @@ class RenderChart extends RenderBox {
   set layers(List<ChartLayer> value) {
     if (listEquals(value, _layers)) return;
     _layers = value;
-    _startTransition(marks: _buildMarks(value));
-    markNeedsPaint();
+    final marks = _buildMarks(value);
+    // New data may change the automatic scales.
+    _startTransition(coord: _fitToMarks(_coordAsGiven, marks), marks: marks);
+    markNeedsLayout();
   }
 
   /// Animates from what is on screen to [coord] and [marks]; the one that is
   /// not given keeps its current target.
   void _startTransition({Coord? coord, List<Mark>? marks}) {
     final coordOnScreen = this.coordOnScreen;
-    if (coord != null) _coord = coord;
+    _marginsFrom = _marginsOnScreen;
+    if (coord != null && coord != _coord) {
+      _coord = coord;
+      _marginsTo = _measureAxes(coord);
+    }
     _coordFrom = coordOnScreen == _coord ? null : coordOnScreen;
 
     if (marks != null) _targetMarks = marks;
@@ -370,7 +442,7 @@ class RenderChart extends RenderBox {
   }
 
   void _onAnimationTick() {
-    // While the coord moves, the tick labels change and so may the margins.
+    // While the coord moves, so may the margins.
     if (_coordFrom != null) {
       markNeedsLayout();
     } else {
@@ -384,20 +456,7 @@ class RenderChart extends RenderBox {
 
   @override
   void performLayout() {
-    final coord = coordOnScreen;
-    var margins = EdgeInsets.zero;
-    for (final axis in _axes) {
-      final needed = axis.measure(coord);
-      // Axes share the corners: the bottom axis and the left axis both need
-      // room in the bottom left corner, but the same room.
-      margins = EdgeInsets.fromLTRB(
-        math.max(margins.left, needed.left),
-        math.max(margins.top, needed.top),
-        math.max(margins.right, needed.right),
-        math.max(margins.bottom, needed.bottom),
-      );
-    }
-    _plotArea = margins.deflateRect(Offset.zero & size);
+    _plotArea = _marginsOnScreen.deflateRect(Offset.zero & size);
   }
 
   @override
@@ -410,6 +469,11 @@ class RenderChart extends RenderBox {
     final coord = coordOnScreen;
     _marksOnScreen = _marksTransition.at(_progress);
 
+    // Under the marks: a grid must not hide the data.
+    for (final axis in _axes) {
+      axis.paint(canvas, coord, plotArea);
+    }
+
     canvas.save();
     canvas.clipRect(plotArea);
     for (final mark in _marksOnScreen) {
@@ -421,11 +485,10 @@ class RenderChart extends RenderBox {
       }
     }
     canvas.restore();
-
-    for (final axis in _axes) {
-      axis.paint(canvas, coord, plotArea);
-    }
   }
+
+  /// Enough for a segment going all around a polar chart to look round.
+  static const _piecesPerCurvedSegment = 32;
 
   static void _paintPath(
     Canvas canvas,
@@ -437,11 +500,25 @@ class RenderChart extends RenderBox {
     // A line needs at least two points.
     if (points.length < 4) return;
 
+    // In a coord that bends straight lines, each segment is drawn as small
+    // pieces, so that it follows the coord.
+    final piecesPerSegment =
+        coord.preservesStraightLines ? 1 : _piecesPerCurvedSegment;
+
     final start = coord.project(points[0], points[1], plotArea);
     final path = Path()..moveTo(start.dx, start.dy);
     for (var i = 2; i < points.length; i += 2) {
-      final point = coord.project(points[i], points[i + 1], plotArea);
-      path.lineTo(point.dx, point.dy);
+      final (fromX, fromY) = (points[i - 2], points[i - 1]);
+      final (toX, toY) = (points[i], points[i + 1]);
+      for (var piece = 1; piece <= piecesPerSegment; piece++) {
+        final fraction = piece / piecesPerSegment;
+        final point = coord.project(
+          fromX + (toX - fromX) * fraction,
+          fromY + (toY - fromY) * fraction,
+          plotArea,
+        );
+        path.lineTo(point.dx, point.dy);
+      }
     }
 
     canvas.drawPath(

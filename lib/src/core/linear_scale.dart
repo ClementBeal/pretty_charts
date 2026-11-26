@@ -6,9 +6,26 @@ import 'core.dart';
 ///
 /// Values outside the domain map outside 0..1 (a value below [min] gives a
 /// negative position): clipping is done when drawing, not here.
+///
+/// Use [LinearScale.auto] to compute the domain from the data instead.
 final class LinearScale implements Scale {
   const LinearScale(this.min, this.max)
       : assert(min != max, 'A scale domain cannot be empty: min == max');
+
+  /// A linear scale whose domain covers the data, with a [margin] (a fraction
+  /// of the data range) on both sides, rounded to round values.
+  ///
+  /// With data between -1 and 1 and the default margin, the domain is
+  /// -1.5..1.5.
+  ///
+  /// With [includeZero], the domain also covers 0, with no margin beyond it:
+  /// data between 4 and 26 gives 0..30. Use it when the distance to 0 means
+  /// something, like the radius of a `Polar` or the height of a bar.
+  static AutoLinearScale auto({
+    double margin = 0.05,
+    bool includeZero = false,
+  }) =>
+      AutoLinearScale(margin: margin, includeZero: includeZero);
 
   final double min;
   final double max;
@@ -48,6 +65,10 @@ final class LinearScale implements Scale {
     return LinearScale(min - shift, max - shift);
   }
 
+  /// The domain is fixed: the data does not change it.
+  @override
+  LinearScale fitToData(DataRange? range) => this;
+
   @override
   bool operator ==(Object other) =>
       other is LinearScale && other.min == min && other.max == max;
@@ -58,15 +79,35 @@ final class LinearScale implements Scale {
   @override
   String toString() => 'LinearScale($min, $max)';
 
-  /// Ticks are spaced by 1, 2 or 5 times a power of ten, whichever gives the
-  /// count closest to [count].
   @override
   List<double> ticks(int count) {
-    assert(count > 0, 'count must be positive');
     final low = math.min(min, max);
     final high = math.max(min, max);
+    final step = niceStep(low, high, count);
 
-    // The step that would give exactly [count] ticks, e.g. 0.6 for -1.5..1.5.
+    if (step >= 1) {
+      return [
+        for (var i = (low / step).ceil(); i <= (high / step).floor(); i++)
+          i * step,
+      ];
+    }
+    // Below 1, divide by the inverse of the step instead of multiplying by the
+    // step: 3 / 5 gives 0.6, whereas 3 * 0.2 gives 0.6000000000000001.
+    final stepsPerUnit = (1 / step).roundToDouble();
+    return [
+      for (var i = (low * stepsPerUnit).ceil();
+          i <= (high * stepsPerUnit).floor();
+          i++)
+        i / stepsPerUnit,
+    ];
+  }
+
+  /// A round step (1, 2 or 5 times a power of ten) that cuts [low]..[high]
+  /// into about [count] parts.
+  static double niceStep(double low, double high, int count) {
+    assert(count > 0, 'count must be positive');
+
+    // The step that would give exactly [count] parts, e.g. 0.6 for -1.5..1.5.
     final roughStep = (high - low) / count;
 
     // Split it into a power of ten and a ratio between 1 and 10:
@@ -88,22 +129,95 @@ final class LinearScale implements Scale {
             : ratio >= math.sqrt(1 * 2)
                 ? 2
                 : 1;
-    final step = multiplier * powerOfTen;
-
-    if (step >= 1) {
-      return [
-        for (var i = (low / step).ceil(); i <= (high / step).floor(); i++)
-          i * step,
-      ];
-    }
-    // Below 1, divide by the inverse of the step instead of multiplying by the
-    // step: 3 / 5 gives 0.6, whereas 3 * 0.2 gives 0.6000000000000001.
-    final stepsPerUnit = (1 / step).roundToDouble();
-    return [
-      for (var i = (low * stepsPerUnit).ceil();
-          i <= (high * stepsPerUnit).floor();
-          i++)
-        i / stepsPerUnit,
-    ];
+    return multiplier * powerOfTen;
   }
+}
+
+/// A linear scale whose domain is computed from the data: see
+/// [LinearScale.auto].
+///
+/// It is a placeholder: the chart replaces it with a [LinearScale] through
+/// [fitToData] before using it, so it cannot convert values itself.
+final class AutoLinearScale implements Scale {
+  const AutoLinearScale({this.margin = 0.05, this.includeZero = false});
+
+  /// Room added on both sides of the data, as a fraction of its range.
+  final double margin;
+
+  /// Whether the domain is stretched to cover 0.
+  final bool includeZero;
+
+  /// Rounded to the ticks the axis would show, so that the axis starts and
+  /// ends on a labelled value.
+  @override
+  LinearScale fitToData(DataRange? range) {
+    if (range == null) return const LinearScale(0, 1);
+
+    var (low, high) = (range.min, range.max);
+    if (low == high) {
+      // A single value: center it in a range of its own size, or of 1 for 0.
+      final halfRange = low == 0 ? 1.0 : low.abs() / 2;
+      (low, high) = (low - halfRange, high + halfRange);
+    }
+    if (includeZero) (low, high) = (math.min(low, 0), math.max(high, 0));
+
+    // No margin beyond 0 when it is included: 0..30 must not become -1.5..30.
+    final padding = (high - low) * margin;
+    if (!(includeZero && low == 0)) low -= padding;
+    if (!(includeZero && high == 0)) high += padding;
+
+    final step = LinearScale.niceStep(low, high, _tickCount);
+    // Same precision trick as LinearScale.ticks: below 1, divide by the
+    // inverse of the step rather than multiply by the step.
+    if (step >= 1) {
+      return LinearScale(
+        (low / step).floorToDouble() * step,
+        (high / step).ceilToDouble() * step,
+      );
+    }
+    final stepsPerUnit = (1 / step).roundToDouble();
+    return LinearScale(
+      (low * stepsPerUnit).floorToDouble() / stepsPerUnit,
+      (high * stepsPerUnit).ceilToDouble() / stepsPerUnit,
+    );
+  }
+
+  /// The default tick count of the axes, so that the rounding matches them.
+  static const _tickCount = 5;
+
+  Never _notFitted() => throw StateError(
+        'An automatic scale must be fitted to the data with fitToData before '
+        'it is used',
+      );
+
+  @override
+  double normalize(double value) => _notFitted();
+
+  @override
+  double denormalize(double position) => _notFitted();
+
+  @override
+  List<double> ticks(int count) => _notFitted();
+
+  @override
+  Scale? lerpTo(Scale other, double progress) => _notFitted();
+
+  @override
+  Scale zoomed(double focalPosition, double factor) => _notFitted();
+
+  @override
+  Scale panned(double distance) => _notFitted();
+
+  @override
+  bool operator ==(Object other) =>
+      other is AutoLinearScale &&
+      other.margin == margin &&
+      other.includeZero == includeZero;
+
+  @override
+  int get hashCode => Object.hash(margin, includeZero);
+
+  @override
+  String toString() =>
+      'LinearScale.auto(margin: $margin, includeZero: $includeZero)';
 }

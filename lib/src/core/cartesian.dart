@@ -45,6 +45,13 @@ final class Cartesian implements Coord {
       );
 
   @override
+  Cartesian fitToData(DataRange? xRange, DataRange? yRange) =>
+      Cartesian(x: x.fitToData(xRange), y: y.fitToData(yRange));
+
+  @override
+  bool get preservesStraightLines => true;
+
+  @override
   bool operator ==(Object other) =>
       other is Cartesian && other.x == x && other.y == y;
 

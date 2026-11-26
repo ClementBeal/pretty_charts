@@ -94,4 +94,56 @@ void main() {
   test('panned moves the domain backward for the content to move forward', () {
     expect(const LinearScale(0, 10).panned(0.1), const LinearScale(-1, 9));
   });
+
+  group('LinearScale.auto', () {
+    test('covers the data with a margin, rounded to the ticks', () {
+      expect(
+        LinearScale.auto().fitToData((min: -1, max: 1)),
+        const LinearScale(-1.5, 1.5),
+      );
+      expect(
+        LinearScale.auto().fitToData((min: 0, max: 0.93)),
+        const LinearScale(-0.2, 1),
+      );
+    });
+
+    test('without margin, rounds the data range to the ticks', () {
+      expect(
+        LinearScale.auto(margin: 0).fitToData((min: 3, max: 97)),
+        const LinearScale(0, 100),
+      );
+    });
+
+    test('centers a single value', () {
+      final fitted = LinearScale.auto(margin: 0).fitToData((min: 4, max: 4));
+
+      expect(fitted.min, lessThan(4));
+      expect(fitted.max, greaterThan(4));
+    });
+
+    test('with includeZero, stretches to 0 with no margin beyond it', () {
+      expect(
+        LinearScale.auto(includeZero: true).fitToData((min: 4, max: 26)),
+        const LinearScale(0, 30),
+      );
+      expect(
+        LinearScale.auto(includeZero: true).fitToData((min: -26, max: -4)),
+        const LinearScale(-30, 0),
+      );
+    });
+
+    test('shows 0..1 without data', () {
+      expect(LinearScale.auto().fitToData(null), const LinearScale(0, 1));
+    });
+
+    test('cannot convert values before being fitted', () {
+      expect(() => LinearScale.auto().normalize(1), throwsStateError);
+    });
+
+    test('a fixed scale ignores the data', () {
+      const fixed = LinearScale(0, 10);
+
+      expect(fixed.fitToData((min: -100, max: 100)), same(fixed));
+    });
+  });
 }

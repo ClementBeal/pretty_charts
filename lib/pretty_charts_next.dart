@@ -2,6 +2,8 @@
 /// the charts are migrated.
 library;
 
+export 'src/core/axis_labels.dart' show TickFormat;
+export 'src/core/blended_coord.dart';
 export 'src/core/cartesian.dart';
 export 'src/core/cartesian_axis.dart';
 export 'src/core/chart.dart';
@@ -9,4 +11,6 @@ export 'src/core/chart_controller.dart';
 export 'src/core/core.dart';
 export 'src/core/line_layer.dart';
 export 'src/core/linear_scale.dart';
+export 'src/core/polar.dart';
+export 'src/core/polar_axis.dart';
 export 'src/core/scatter_layer.dart';

@@ -184,8 +184,26 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     });
   }
 
-  void _onTapUp(TapUpDetails details) {
-    _pointAt(details.localPosition);
+  /// Where the only finger on the chart went down, or null when there is
+  /// none or several: a pinch is not a tap.
+  ({int pointer, Offset position})? _down;
+
+  void _onPointerDown(PointerDownEvent event) {
+    _down = _down == null && event.buttons == kPrimaryButton
+        ? (pointer: event.pointer, position: event.localPosition)
+        : null;
+  }
+
+  /// A tap, as soon as the finger is up. Not a [GestureDetector]'s tap,
+  /// which waits until it cannot be a double-tap: a double-tap is two taps
+  /// here, and also goes back to the chart coord.
+  void _onPointerUp(PointerUpEvent event) {
+    final down = _down;
+    _down = null;
+    if (down == null || down.pointer != event.pointer) return;
+    // A drag that pans the chart.
+    if ((event.localPosition - down.position).distance > kTouchSlop) return;
+    _pointAt(event.localPosition);
     widget.onSelected?.call(_pointed?.hit);
   }
 
@@ -266,12 +284,11 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
         ],
       );
     }
-    if (widget.interactive || pointsAtData) {
+    if (widget.interactive) {
       chart = GestureDetector(
-        onScaleStart: widget.interactive ? _onScaleStart : null,
-        onScaleUpdate: widget.interactive ? _onScaleUpdate : null,
-        onDoubleTap: widget.interactive ? _controller.reset : null,
-        onTapUp: pointsAtData ? _onTapUp : null,
+        onScaleStart: _onScaleStart,
+        onScaleUpdate: _onScaleUpdate,
+        onDoubleTap: _controller.reset,
         child: chart,
       );
     }
@@ -282,8 +299,16 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
         child: chart,
       );
     }
-    if (widget.interactive) {
-      chart = Listener(onPointerSignal: _onPointerSignal, child: chart);
+    if (widget.interactive || pointsAtData) {
+      chart = Listener(
+        onPointerSignal: widget.interactive ? _onPointerSignal : null,
+        onPointerDown: pointsAtData ? _onPointerDown : null,
+        onPointerUp: pointsAtData ? _onPointerUp : null,
+        onPointerCancel: pointsAtData ? (_) => _down = null : null,
+        // The chart is hit even where it paints nothing.
+        behavior: HitTestBehavior.opaque,
+        child: chart,
+      );
     }
     return chart;
   }

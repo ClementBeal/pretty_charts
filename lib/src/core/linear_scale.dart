@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'core.dart';
+import 'number_format.dart';
 
 /// Maps [min]..[max] linearly onto 0..1.
 ///
@@ -102,6 +103,23 @@ final class LinearScale implements Scale {
     ];
   }
 
+  /// Just enough decimals to tell two consecutive ticks apart: 0 for a step
+  /// of 2, 1 for a step of 0.2, 2 for a step of 0.05. Very large or very
+  /// small values are written in scientific notation: `2×10⁸`, not
+  /// `200000000`.
+  @override
+  List<String> tickLabels(List<double> ticks) {
+    final largest = ticks.fold(0.0, (largest, tick) {
+      return math.max(largest, tick.abs());
+    });
+    if (largest >= 1e6 || (largest > 0 && largest < 1e-3)) {
+      return [for (final tick in ticks) formatScientific(tick)];
+    }
+    final step = ticks.length < 2 ? 1 : (ticks[1] - ticks[0]).abs();
+    final decimals = step >= 1 ? 0 : (-math.log(step) / math.ln10).ceil();
+    return [for (final tick in ticks) tick.toStringAsFixed(decimals)];
+  }
+
   /// A round step (1, 2 or 5 times a power of ten) that cuts [low]..[high]
   /// into about [count] parts.
   static double niceStep(double low, double high, int count) {
@@ -135,10 +153,7 @@ final class LinearScale implements Scale {
 
 /// A linear scale whose domain is computed from the data: see
 /// [LinearScale.auto].
-///
-/// It is a placeholder: the chart replaces it with a [LinearScale] through
-/// [fitToData] before using it, so it cannot convert values itself.
-final class AutoLinearScale implements Scale {
+final class AutoLinearScale extends AutoScale {
   const AutoLinearScale({this.margin = 0.05, this.includeZero = false});
 
   /// Room added on both sides of the data, as a fraction of its range.
@@ -184,29 +199,6 @@ final class AutoLinearScale implements Scale {
 
   /// The default tick count of the axes, so that the rounding matches them.
   static const _tickCount = 5;
-
-  Never _notFitted() => throw StateError(
-        'An automatic scale must be fitted to the data with fitToData before '
-        'it is used',
-      );
-
-  @override
-  double normalize(double value) => _notFitted();
-
-  @override
-  double denormalize(double position) => _notFitted();
-
-  @override
-  List<double> ticks(int count) => _notFitted();
-
-  @override
-  Scale? lerpTo(Scale other, double progress) => _notFitted();
-
-  @override
-  Scale zoomed(double focalPosition, double factor) => _notFitted();
-
-  @override
-  Scale panned(double distance) => _notFitted();
 
   @override
   bool operator ==(Object other) =>

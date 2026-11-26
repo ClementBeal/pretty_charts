@@ -10,12 +10,26 @@ final class ScatterLayer extends ChartLayer {
     required this.x,
     required this.y,
     required this.color,
+    this.label,
     this.radius = 4,
   });
 
   final List<double> x;
   final List<double> y;
   final Color color;
+
+  /// The name of the layer in a `ChartLegend`; left out of it when null.
+  final String? label;
+
+  @override
+  LegendEntry? get legendEntry => switch (label) {
+        final label? => (
+            label: label,
+            symbol: LegendSymbol.point,
+            color: color
+          ),
+        null => null,
+      };
 
   /// In pixels.
   final double radius;

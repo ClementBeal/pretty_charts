@@ -130,8 +130,8 @@ void main() {
     test('fades the Cartesian axes out and the Polar axes in', () {
       final morph = CartesianPolarMorph(cartesian, polar, 0.25);
 
-      expect(findCoord<Cartesian>(morph)?.opacity, 0.75);
-      expect(findCoord<Polar>(morph)?.opacity, 0.25);
+      expect(findCoords<Cartesian>(morph).single.opacity, 0.75);
+      expect(findCoords<Polar>(morph).single.opacity, 0.25);
     });
   });
 
@@ -156,17 +156,27 @@ void main() {
     expect(const CartesianAxis.left().measure(polar), EdgeInsets.zero);
   });
 
-  test('findCoord tells how visible a coord is during a morph', () {
+  test('findCoords tells how visible a coord is during a morph', () {
     const cartesian = Cartesian(
       x: LinearScale(0, 4),
       y: LinearScale(0, 10),
     );
     const blended = BlendedCoord(cartesian, polar, 0.25);
 
-    expect(findCoord<Polar>(polar), (coord: polar, opacity: 1));
-    expect(findCoord<Polar>(blended), (coord: polar, opacity: 0.25));
-    expect(findCoord<Cartesian>(blended), (coord: cartesian, opacity: 0.75));
-    expect(findCoord<Polar>(cartesian), isNull);
+    expect(findCoords<Polar>(polar), [(coord: polar, opacity: 1)]);
+    expect(findCoords<Polar>(blended), [(coord: polar, opacity: 0.25)]);
+    expect(
+      findCoords<Cartesian>(blended),
+      [(coord: cartesian, opacity: 0.75)],
+    );
+    expect(findCoords<Polar>(cartesian), isEmpty);
+
+    // Between two Cartesians, the old one fades out as the new one fades in.
+    const reversed = Cartesian(x: LinearScale(4, 0), y: LinearScale(0, 10));
+    expect(
+      findCoords<Cartesian>(const BlendedCoord(cartesian, reversed, 0.25)),
+      [(coord: cartesian, opacity: 0.75), (coord: reversed, opacity: 0.25)],
+    );
   });
 
   group('PolarAxis', () {

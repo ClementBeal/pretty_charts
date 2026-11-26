@@ -10,7 +10,8 @@ import 'package:pretty_charts/pretty_charts_next.dart';
 ///   the axes of one fade into the grid of the other. Temperature lines close
 ///   into rings, rainfall bars become a rose chart;
 /// - "Temperatures" / "Rainfall": the lines and measures fade into bars;
-/// - "New data": the measures move.
+/// - "New data": the measures move;
+/// - hover or tap a point or a bar for its value.
 class MonthlyWeatherScreen extends StatefulWidget {
   const MonthlyWeatherScreen({super.key});
 
@@ -124,6 +125,7 @@ class _MonthlyWeatherScreenState extends State<MonthlyWeatherScreen> {
       ),
       LineLayer(
         key: '${city.name} temperature trend',
+        label: city.name,
         x: _lineMonths,
         y: [for (final month in _lineMonths) _temperature(city, month)],
         color: city.color,
@@ -139,6 +141,7 @@ class _MonthlyWeatherScreenState extends State<MonthlyWeatherScreen> {
       for (final (index, city) in _cities.indexed)
         BarLayer(
           key: '${city.name} rainfall',
+          label: city.name,
           // 0.1 of margin at the start of the month, then the bars in order.
           x: [
             for (final month in _months)
@@ -151,8 +154,24 @@ class _MonthlyWeatherScreenState extends State<MonthlyWeatherScreen> {
     ];
   }
 
+  Widget _tooltip(BuildContext context, ChartHit hit) {
+    final city = _cities.firstWhere(
+      (city) => (hit.layerKey as String).startsWith(city.name),
+    );
+    final month = _monthNames[hit.x.floor() % 12];
+    final value = switch (_weather) {
+      _Weather.temperatures => '${hit.y.toStringAsFixed(1)} °C',
+      _Weather.rainfall => '${hit.y.round()} mm',
+    };
+    return Text('${city.name}, $month: $value');
+  }
+
   @override
   Widget build(BuildContext context) {
+    final layers = switch (_weather) {
+      _Weather.temperatures => _temperatureLayers,
+      _Weather.rainfall => _rainfallLayers,
+    };
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -190,22 +209,15 @@ class _MonthlyWeatherScreenState extends State<MonthlyWeatherScreen> {
                 icon: const Icon(Icons.refresh),
                 label: const Text('New data'),
               ),
-              for (final city in _cities)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.circle, size: 12, color: city.color),
-                    const SizedBox(width: 4),
-                    Text(city.name),
-                  ],
-                ),
               Text(switch (_weather) {
                 _Weather.temperatures => 'Temperatures, °C (made-up data)',
                 _Weather.rainfall => 'Monthly rainfall, mm (made-up data)',
               }),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
+          ChartLegend(layers: layers),
+          const SizedBox(height: 8),
           Expanded(
             child: Chart(
               coord: _polar
@@ -225,10 +237,8 @@ class _MonthlyWeatherScreenState extends State<MonthlyWeatherScreen> {
               transition: const ChartTransition(
                 duration: Duration(milliseconds: 1000),
               ),
-              layers: switch (_weather) {
-                _Weather.temperatures => _temperatureLayers,
-                _Weather.rainfall => _rainfallLayers,
-              },
+              tooltipBuilder: _tooltip,
+              layers: layers,
             ),
           ),
         ],

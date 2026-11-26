@@ -13,6 +13,7 @@ final class BarLayer extends ChartLayer {
     required this.x,
     required this.y,
     required this.color,
+    this.label,
     this.width = 0.8,
     this.baseline = 0,
   });
@@ -20,6 +21,15 @@ final class BarLayer extends ChartLayer {
   final List<double> x;
   final List<double> y;
   final Color color;
+
+  /// The name of the layer in a `ChartLegend`; left out of it when null.
+  final String? label;
+
+  @override
+  LegendEntry? get legendEntry => switch (label) {
+        final label? => (label: label, symbol: LegendSymbol.box, color: color),
+        null => null,
+      };
 
   /// In data units along x: bars 1 apart with a width of 0.8 leave a gap of
   /// 0.2 between them.

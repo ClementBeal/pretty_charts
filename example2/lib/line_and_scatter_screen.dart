@@ -9,7 +9,8 @@ import 'package:pretty_charts/pretty_charts_next.dart';
 /// - "New data": the samples move;
 /// - "Hide samples" / "Show samples": the samples fade out or in;
 /// - drag to pan, pinch or scroll to zoom, double-tap or "Reset zoom" to go
-///   back.
+///   back;
+/// - hover or tap a point for its values.
 class LineAndScatterScreen extends StatefulWidget {
   const LineAndScatterScreen({super.key});
 
@@ -123,6 +124,10 @@ class _LineAndScatterScreenState extends State<LineAndScatterScreen> {
               ),
               controller: _controller,
               interactive: true,
+              tooltipBuilder: (context, hit) => Text(
+                '${hit.layerKey}: '
+                '${hit.x.toStringAsFixed(2)}, ${hit.y.toStringAsFixed(2)}',
+              ),
               layers: [
                 LineLayer(
                   key: 'curve',

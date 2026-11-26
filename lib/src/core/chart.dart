@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -9,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'blended_coord.dart';
 import 'chart_controller.dart';
 import 'core.dart';
+import 'mark_painting.dart';
 import 'marks_transition.dart';
 
 /// How the chart animates when its layers or its coord change.
@@ -34,6 +34,10 @@ final class ChartTransition {
 /// With [interactive], the user can drag to pan, pinch or scroll to zoom, and
 /// double-tap to go back to [coord]. The [controller] holds that view.
 ///
+/// With [tooltipBuilder], the data item under the pointer is highlighted and
+/// described in a tooltip: on hover with a mouse, on tap with a finger.
+/// [onSelected] tells which item the user taps.
+///
 /// ```dart
 /// Chart(
 ///   coord: Cartesian(x: LinearScale(1990, 2000), y: LinearScale(60, 90)),
@@ -50,6 +54,8 @@ class Chart extends StatefulWidget {
     this.transition = const ChartTransition(),
     this.controller,
     this.interactive = false,
+    this.tooltipBuilder,
+    this.onSelected,
   });
 
   final Coord coord;
@@ -68,6 +74,15 @@ class Chart extends StatefulWidget {
   /// Whether the user can zoom and pan. Off by default, so that a chart in a
   /// scrolling list does not catch the scroll.
   final bool interactive;
+
+  /// The content of the tooltip for [ChartHit]: usually a [Text] of its
+  /// values. The chart puts it in a bubble next to the item. No tooltip when
+  /// null.
+  final Widget Function(BuildContext context, ChartHit hit)? tooltipBuilder;
+
+  /// Called with the data item the user taps, or with null when they tap
+  /// away from the data.
+  final ValueChanged<ChartHit?>? onSelected;
 
   @override
   State<Chart> createState() => _ChartState();
@@ -98,6 +113,10 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
   /// the previous update, to zoom by the difference only.
   var _previousGestureScale = 1.0;
 
+  /// The data item under the pointer, highlighted, and where it is in the
+  /// chart's pixels.
+  ({ChartHit hit, Offset pixel})? _pointed;
+
   @override
   void initState() {
     super.initState();
@@ -109,6 +128,8 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     super.didUpdateWidget(oldWidget);
     _animation.duration = widget.transition.duration;
     _animateCoordChange = true;
+    // The data may have changed: the item may not be there anymore.
+    _pointed = null;
 
     if (widget.controller != oldWidget.controller) {
       (oldWidget.controller ?? _ownController)?.removeListener(_onViewChanged);
@@ -128,8 +149,26 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     super.dispose();
   }
 
-  void _onViewChanged() =>
-      setState(() => _animateCoordChange = _controller.animatesToView);
+  void _onViewChanged() => setState(() {
+        _animateCoordChange = _controller.animatesToView;
+        // The item has moved away from the pointer.
+        _pointed = null;
+      });
+
+  /// Points at the data item at [position], a pixel of the chart.
+  void _pointAt(Offset position) {
+    final chart = _renderChart;
+    final hit = chart?.hitAt(position);
+    if (hit == _pointed?.hit) return;
+    setState(() {
+      _pointed = hit == null ? null : (hit: hit, pixel: chart!.pixelOf(hit));
+    });
+  }
+
+  void _onTapUp(TapUpDetails details) {
+    _pointAt(details.localPosition);
+    widget.onSelected?.call(_pointed?.hit);
+  }
 
   RenderChart? get _renderChart =>
       _renderKey.currentContext?.findRenderObject() as RenderChart?;
@@ -176,7 +215,9 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final chart = _ChartRenderObjectWidget(
+    final pointed = _pointed;
+    final tooltipBuilder = widget.tooltipBuilder;
+    Widget chart = _ChartRenderObjectWidget(
       key: _renderKey,
       coord: _controller.view ?? widget.coord,
       animateCoordChange: _animateCoordChange,
@@ -184,19 +225,103 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
       layers: widget.layers,
       animation: _animation,
       curve: widget.transition.curve,
+      highlight: pointed?.hit,
     );
-    if (!widget.interactive) return chart;
 
-    return Listener(
-      onPointerSignal: _onPointerSignal,
-      child: GestureDetector(
-        onScaleStart: _onScaleStart,
-        onScaleUpdate: _onScaleUpdate,
-        onDoubleTap: _controller.reset,
+    final pointsAtData = tooltipBuilder != null || widget.onSelected != null;
+    if (tooltipBuilder != null) {
+      chart = Stack(
+        children: [
+          chart,
+          if (pointed != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomSingleChildLayout(
+                  delegate: _TooltipLayout(pointed.pixel),
+                  child: _TooltipBubble(
+                    child: tooltipBuilder(context, pointed.hit),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
+    if (widget.interactive || pointsAtData) {
+      chart = GestureDetector(
+        onScaleStart: widget.interactive ? _onScaleStart : null,
+        onScaleUpdate: widget.interactive ? _onScaleUpdate : null,
+        onDoubleTap: widget.interactive ? _controller.reset : null,
+        onTapUp: pointsAtData ? _onTapUp : null,
         child: chart,
-      ),
+      );
+    }
+    if (pointsAtData) {
+      chart = MouseRegion(
+        onHover: (event) => _pointAt(event.localPosition),
+        onExit: (_) => setState(() => _pointed = null),
+        child: chart,
+      );
+    }
+    if (widget.interactive) {
+      chart = Listener(onPointerSignal: _onPointerSignal, child: chart);
+    }
+    return chart;
+  }
+}
+
+/// Puts the tooltip above and right of the item, or on the other side when
+/// it would go out of the chart.
+class _TooltipLayout extends SingleChildLayoutDelegate {
+  _TooltipLayout(this.itemPixel);
+
+  final Offset itemPixel;
+
+  /// Between the item and the tooltip, enough not to hide the highlight.
+  static const _gap = 12.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    var left = itemPixel.dx + _gap;
+    if (left + childSize.width > size.width) {
+      left = itemPixel.dx - _gap - childSize.width;
+    }
+    var top = itemPixel.dy - _gap - childSize.height;
+    if (top < 0) top = itemPixel.dy + _gap;
+    return Offset(
+      left.clamp(0, math.max(0, size.width - childSize.width)),
+      top.clamp(0, math.max(0, size.height - childSize.height)),
     );
   }
+
+  @override
+  bool shouldRelayout(_TooltipLayout oldDelegate) =>
+      oldDelegate.itemPixel != itemPixel;
+}
+
+class _TooltipBubble extends StatelessWidget {
+  const _TooltipBubble({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: const Color(0xE6212121),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 12),
+            child: child,
+          ),
+        ),
+      );
 }
 
 class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
@@ -208,6 +333,7 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
     required this.layers,
     required this.animation,
     required this.curve,
+    required this.highlight,
   });
 
   final Coord coord;
@@ -216,6 +342,7 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
   final List<ChartLayer> layers;
   final AnimationController animation;
   final Curve curve;
+  final ChartHit? highlight;
 
   @override
   RenderChart createRenderObject(BuildContext context) => RenderChart(
@@ -224,7 +351,7 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
         layers: layers,
         animation: animation,
         curve: curve,
-      );
+      )..highlight = highlight;
 
   @override
   void updateRenderObject(BuildContext context, RenderChart renderObject) {
@@ -232,7 +359,8 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
       ..setCoord(coord, animate: animateCoordChange)
       ..axes = axes
       ..curve = curve
-      ..layers = layers;
+      ..layers = layers
+      ..highlight = highlight;
   }
 }
 
@@ -290,6 +418,34 @@ class RenderChart extends RenderBox {
     }
     markNeedsLayout();
   }
+
+  ChartHit? _highlight;
+
+  /// The data item to show above the others, or null.
+  set highlight(ChartHit? value) {
+    if (value == _highlight) return;
+    _highlight = value;
+    markNeedsPaint();
+  }
+
+  /// About a fingertip: how far from a point the pointer can be to reach it.
+  static const _hitRadius = 24.0;
+
+  /// The data item at [position], a pixel of the chart, or null.
+  ChartHit? hitAt(Offset position) {
+    if (!_plotArea.contains(position)) return null;
+    return hitTestMarks(
+      _targetMarks,
+      position,
+      coordOnScreen,
+      _plotArea,
+      maxDistance: _hitRadius,
+    );
+  }
+
+  /// Where [hit] is, in the chart's pixels.
+  Offset pixelOf(ChartHit hit) =>
+      coordOnScreen.project(hit.x, hit.y, _plotArea);
 
   /// The coord at the current point of the transition.
   Coord get coordOnScreen {
@@ -478,124 +634,11 @@ class RenderChart extends RenderBox {
     canvas.save();
     canvas.clipRect(plotArea);
     for (final mark in _marksOnScreen) {
-      switch (mark) {
-        case PathMark():
-          _paintPath(canvas, mark, coord, plotArea);
-        case PointsMark():
-          _paintPoints(canvas, mark, coord, plotArea);
-        case RectsMark():
-          _paintRects(canvas, mark, coord, plotArea);
-      }
+      paintMark(canvas, mark, coord, plotArea);
+    }
+    if (_highlight case final hit?) {
+      paintHighlight(canvas, hit, coord, plotArea);
     }
     canvas.restore();
-  }
-
-  /// Enough for a segment going all around a polar chart to look round.
-  static const _piecesPerCurvedSegment = 32;
-
-  static void _paintPath(
-    Canvas canvas,
-    PathMark mark,
-    Coord coord,
-    Rect plotArea,
-  ) {
-    final points = mark.points;
-    // A line needs at least two points.
-    if (points.length < 4) return;
-
-    final start = coord.project(points[0], points[1], plotArea);
-    final path = Path()..moveTo(start.dx, start.dy);
-    for (var i = 2; i < points.length; i += 2) {
-      _lineTo(
-        path,
-        coord,
-        plotArea,
-        from: (points[i - 2], points[i - 1]),
-        to: (points[i], points[i + 1]),
-      );
-    }
-
-    canvas.drawPath(
-      path,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..color = mark.color
-        ..strokeWidth = mark.strokeWidth
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  /// Adds the segment between two data points to [path], which ends at
-  /// [from]. In a coord that bends straight lines, the segment is drawn as
-  /// small pieces, so that it follows the coord.
-  static void _lineTo(
-    Path path,
-    Coord coord,
-    Rect plotArea, {
-    required (double, double) from,
-    required (double, double) to,
-  }) {
-    final (fromX, fromY) = from;
-    final (toX, toY) = to;
-    final pieces = coord.preservesStraightLines ? 1 : _piecesPerCurvedSegment;
-    for (var piece = 1; piece <= pieces; piece++) {
-      final fraction = piece / pieces;
-      final point = coord.project(
-        fromX + (toX - fromX) * fraction,
-        fromY + (toY - fromY) * fraction,
-        plotArea,
-      );
-      path.lineTo(point.dx, point.dy);
-    }
-  }
-
-  /// All the rectangles of [mark] as one path, in a single draw call.
-  static void _paintRects(
-    Canvas canvas,
-    RectsMark mark,
-    Coord coord,
-    Rect plotArea,
-  ) {
-    final corners = mark.corners;
-    final path = Path();
-    for (var i = 0; i < corners.length; i += 4) {
-      final (left, bottom, right, top) =
-          (corners[i], corners[i + 1], corners[i + 2], corners[i + 3]);
-      final start = coord.project(left, bottom, plotArea);
-      path.moveTo(start.dx, start.dy);
-      // Around the rectangle, edge by edge: each one may bend.
-      _lineTo(path, coord, plotArea, from: (left, bottom), to: (right, bottom));
-      _lineTo(path, coord, plotArea, from: (right, bottom), to: (right, top));
-      _lineTo(path, coord, plotArea, from: (right, top), to: (left, top));
-      _lineTo(path, coord, plotArea, from: (left, top), to: (left, bottom));
-      path.close();
-    }
-    canvas.drawPath(path, Paint()..color = mark.color);
-  }
-
-  static void _paintPoints(
-    Canvas canvas,
-    PointsMark mark,
-    Coord coord,
-    Rect plotArea,
-  ) {
-    final positions = mark.positions;
-    final screenPositions = Float32List(positions.length);
-    for (var i = 0; i < positions.length; i += 2) {
-      final point = coord.project(positions[i], positions[i + 1], plotArea);
-      screenPositions[i] = point.dx;
-      screenPositions[i + 1] = point.dy;
-    }
-
-    // All the points in a single draw call: a round cap of width 2 × radius
-    // draws each point as a disc.
-    canvas.drawRawPoints(
-      PointMode.points,
-      screenPositions,
-      Paint()
-        ..color = mark.color
-        ..strokeWidth = mark.radius * 2
-        ..strokeCap = StrokeCap.round,
-    );
   }
 }

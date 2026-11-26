@@ -33,23 +33,27 @@ final class PolarAxis extends ChartAxis {
   /// Approximate number of circles.
   final int radiusTickCount;
 
-  /// Writes the labels around the circle; by default, the tick values.
+  /// Writes the labels around the circle; by default, the scale does.
   final TickFormat? formatAngleLabel;
 
-  /// Writes the labels along the first spoke; by default, the tick values.
+  /// Writes the labels along the first spoke; by default, the scale does.
   final TickFormat? formatRadiusLabel;
 
-  static const _gridColor = Color(0xFFE0E0E0);
   static const _labelGap = 4.0;
 
   @override
   EdgeInsets measure(Coord coord) {
-    final polar = findCoord<Polar>(coord)?.coord;
-    if (polar == null) return EdgeInsets.zero;
-    final labels = layoutLabels(_angleTicks(polar), formatAngleLabel);
-    final widest = labels.fold(0.0, (width, l) => math.max(width, l.width));
-    final tallest = labels.fold(0.0, (height, l) => math.max(height, l.height));
-    disposeLabels(labels);
+    var (widest, tallest) = (0.0, 0.0);
+    for (final (coord: polar, opacity: _) in findCoords<Polar>(coord)) {
+      final labels =
+          layoutLabels(_angleTicks(polar), polar.angle, formatAngleLabel);
+      for (final label in labels) {
+        widest = math.max(widest, label.width);
+        tallest = math.max(tallest, label.height);
+      }
+      disposeLabels(labels);
+    }
+    if (widest == 0) return EdgeInsets.zero;
 
     // The angle labels go around the circle, outside of it.
     return EdgeInsets.symmetric(
@@ -60,24 +64,31 @@ final class PolarAxis extends ChartAxis {
 
   @override
   void paint(Canvas canvas, Coord coord, Rect plotArea) {
-    final found = findCoord<Polar>(coord);
-    if (found == null || found.opacity == 0) return;
-    final (coord: polar, :opacity) = found;
-
-    final fading = opacity < 1;
-    if (fading) {
-      canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, opacity));
+    for (final (coord: polar, :opacity) in findCoords<Polar>(coord)) {
+      if (opacity == 0) continue;
+      final fading = opacity < 1;
+      if (fading) {
+        canvas.saveLayer(
+          null,
+          Paint()..color = Color.fromRGBO(0, 0, 0, opacity),
+        );
+      }
+      _paint(canvas, polar, plotArea);
+      if (fading) canvas.restore();
     }
+  }
 
+  void _paint(Canvas canvas, Polar polar, Rect plotArea) {
     final center = plotArea.center;
     final maxRadius = polar.maxRadius(plotArea);
     final gridPaint = Paint()
-      ..color = _gridColor
+      ..color = gridColor
       ..strokeWidth = 1
       ..style = PaintingStyle.stroke;
 
     final radiusTicks = _radiusTicks(polar);
-    final radiusLabels = layoutLabels(radiusTicks, formatRadiusLabel);
+    final radiusLabels =
+        layoutLabels(radiusTicks, polar.radius, formatRadiusLabel);
     final firstSpoke = Offset.fromDirection(polar.startAngle);
     for (var i = 0; i < radiusTicks.length; i++) {
       final distance = polar.radiusToPixels(radiusTicks[i], plotArea);
@@ -92,7 +103,7 @@ final class PolarAxis extends ChartAxis {
     }
 
     final angleTicks = _angleTicks(polar);
-    final angleLabels = layoutLabels(angleTicks, formatAngleLabel);
+    final angleLabels = layoutLabels(angleTicks, polar.angle, formatAngleLabel);
     for (var i = 0; i < angleTicks.length; i++) {
       final direction =
           Offset.fromDirection(polar.angleToRadians(angleTicks[i]));
@@ -112,7 +123,6 @@ final class PolarAxis extends ChartAxis {
       );
     }
 
-    if (fading) canvas.restore();
     disposeLabels(radiusLabels);
     disposeLabels(angleLabels);
   }

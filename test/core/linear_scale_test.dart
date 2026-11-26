@@ -95,6 +95,25 @@ void main() {
     expect(const LinearScale(0, 10).panned(0.1), const LinearScale(-1, 9));
   });
 
+  test('writes just enough decimals to tell the ticks apart', () {
+    expect(
+      const LinearScale(0, 1).tickLabels([0, 0.5, 1]),
+      ['0.0', '0.5', '1.0'],
+    );
+    expect(const LinearScale(0, 10).tickLabels([0, 5, 10]), ['0', '5', '10']);
+  });
+
+  test('writes very large and very small values in scientific notation', () {
+    expect(
+      const LinearScale(0, 1e9).tickLabels([0, 2.5e8, 5e8, 1e9]),
+      ['0', '2.5×10⁸', '5×10⁸', '10⁹'],
+    );
+    expect(
+      const LinearScale(0, 1e-4).tickLabels([0, 5e-5, 1e-4]),
+      ['0', '5×10⁻⁵', '10⁻⁴'],
+    );
+  });
+
   group('LinearScale.auto', () {
     test('covers the data with a margin, rounded to the ticks', () {
       expect(

@@ -19,4 +19,14 @@ void main() {
     expect(margins.left, greaterThan(0));
     expect(margins.right, 0);
   });
+
+  test('a title takes more room, across the axis', () {
+    const withoutTitle = CartesianAxis.left();
+    const withTitle = CartesianAxis.left(title: 'Speed (m/s)');
+
+    expect(
+      withTitle.measure(coord).left,
+      greaterThan(withoutTitle.measure(coord).left),
+    );
+  });
 }

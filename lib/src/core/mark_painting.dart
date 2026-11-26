@@ -1,0 +1,214 @@
+import 'dart:typed_data';
+import 'dart:ui';
+
+import 'core.dart';
+
+/// Draws [mark] through [coord].
+///
+/// A point that cannot be projected (a value of 0 on a log scale, NaN for
+/// missing data) is left out: a line breaks around it.
+void paintMark(Canvas canvas, Mark mark, Coord coord, Rect plotArea) {
+  switch (mark) {
+    case PathMark():
+      _paintPath(canvas, mark, coord, plotArea);
+    case PointsMark():
+      _paintPoints(canvas, mark, coord, plotArea);
+    case RectsMark():
+      _paintRects(canvas, mark, coord, plotArea);
+  }
+}
+
+/// The data item of [marks] closest to [position], within [maxDistance]
+/// pixels, or null. Being inside a bar counts as a distance of 0. Marks drawn
+/// last are on top, so they win a tie.
+ChartHit? hitTestMarks(
+  List<Mark> marks,
+  Offset position,
+  Coord coord,
+  Rect plotArea, {
+  required double maxDistance,
+}) {
+  ChartHit? closest;
+  var closestDistance = maxDistance;
+  for (final mark in marks.reversed) {
+    switch (mark) {
+      case PathMark(points: final coordinates) ||
+            PointsMark(positions: final coordinates):
+        for (var i = 0; i < coordinates.length; i += 2) {
+          final (x, y) = (coordinates[i], coordinates[i + 1]);
+          final distance = (coord.project(x, y, plotArea) - position).distance;
+          if (distance < closestDistance) {
+            closestDistance = distance;
+            closest = ChartHit(mark: mark, index: i ~/ 2, x: x, y: y);
+          }
+        }
+      case RectsMark(:final corners):
+        for (var i = 0; i < corners.length; i += 4) {
+          final path = _rectPath(corners, i, coord, plotArea);
+          if (path != null && path.contains(position)) {
+            return ChartHit(
+              mark: mark,
+              index: i ~/ 4,
+              x: (corners[i] + corners[i + 2]) / 2,
+              y: corners[i + 3],
+            );
+          }
+        }
+    }
+  }
+  return closest;
+}
+
+/// Shows which item [hit] is: a ring around a point, an outline around a bar.
+void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.5;
+  switch (hit.mark) {
+    case PathMark(:final color) || PointsMark(:final color):
+      final center = coord.project(hit.x, hit.y, plotArea);
+      if (!center.isFinite) return;
+      canvas
+        ..drawCircle(center, _highlightRadius, Paint()..color = _white)
+        ..drawCircle(center, _highlightRadius, stroke..color = color);
+    case RectsMark(:final corners, :final color):
+      final path = _rectPath(corners, hit.index * 4, coord, plotArea);
+      if (path == null) return;
+      // Darker than the bar, to stand out on it.
+      canvas.drawPath(path, stroke..color = Color.lerp(color, _black, 0.4)!);
+  }
+}
+
+const _highlightRadius = 6.0;
+const _white = Color(0xFFFFFFFF);
+const _black = Color(0xFF000000);
+
+/// Enough for a segment going all around a polar chart to look round.
+const _piecesPerCurvedSegment = 32;
+
+void _paintPath(Canvas canvas, PathMark mark, Coord coord, Rect plotArea) {
+  final points = mark.points;
+  // A line needs at least two points.
+  if (points.length < 4) return;
+
+  final path = _GappedPath(coord, plotArea)..moveTo(points[0], points[1]);
+  for (var i = 2; i < points.length; i += 2) {
+    path.segment(points[i - 2], points[i - 1], points[i], points[i + 1]);
+  }
+
+  canvas.drawPath(
+    path.path,
+    Paint()
+      ..style = PaintingStyle.stroke
+      ..color = mark.color
+      ..strokeWidth = mark.strokeWidth
+      ..strokeJoin = StrokeJoin.round,
+  );
+}
+
+/// All the rectangles of [mark] as one path, in a single draw call.
+void _paintRects(Canvas canvas, RectsMark mark, Coord coord, Rect plotArea) {
+  final path = Path();
+  for (var i = 0; i < mark.corners.length; i += 4) {
+    final rect = _rectPath(mark.corners, i, coord, plotArea);
+    if (rect != null) path.addPath(rect, Offset.zero);
+  }
+  canvas.drawPath(path, Paint()..color = mark.color);
+}
+
+/// The outline of the rectangle starting at [start] in [corners], or null
+/// when one of its corners cannot be projected: it is not drawn.
+Path? _rectPath(Float64List corners, int start, Coord coord, Rect plotArea) {
+  final (left, bottom, right, top) = (
+    corners[start],
+    corners[start + 1],
+    corners[start + 2],
+    corners[start + 3],
+  );
+  for (final (x, y) in [
+    (left, bottom),
+    (right, bottom),
+    (right, top),
+    (left, top),
+  ]) {
+    if (!coord.project(x, y, plotArea).isFinite) return null;
+  }
+
+  // Around the rectangle, edge by edge: each one may bend.
+  final path = _GappedPath(coord, plotArea)
+    ..moveTo(left, bottom)
+    ..segment(left, bottom, right, bottom)
+    ..segment(right, bottom, right, top)
+    ..segment(right, top, left, top)
+    ..segment(left, top, left, bottom);
+  return path.path..close();
+}
+
+void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
+  final positions = mark.positions;
+  final screenPositions = Float32List(positions.length);
+  var written = 0;
+  for (var i = 0; i < positions.length; i += 2) {
+    final point = coord.project(positions[i], positions[i + 1], plotArea);
+    if (!point.isFinite) continue;
+    screenPositions[written++] = point.dx;
+    screenPositions[written++] = point.dy;
+  }
+
+  // All the points in a single draw call: a round cap of width 2 × radius
+  // draws each point as a disc.
+  canvas.drawRawPoints(
+    PointMode.points,
+    written == screenPositions.length
+        ? screenPositions
+        : Float32List.sublistView(screenPositions, 0, written),
+    Paint()
+      ..color = mark.color
+      ..strokeWidth = mark.radius * 2
+      ..strokeCap = StrokeCap.round,
+  );
+}
+
+/// A path through data points, projected by [coord]. It breaks where a point
+/// cannot be projected, and starts again at the next one that can.
+class _GappedPath {
+  _GappedPath(this.coord, this.plotArea);
+
+  final Coord coord;
+  final Rect plotArea;
+  final path = Path();
+
+  /// Whether the last point was drawn: the next one is joined to it.
+  var _drawing = false;
+
+  void moveTo(double x, double y) {
+    _drawing = false;
+    _lineTo(x, y);
+  }
+
+  /// From ([fromX], [fromY]), where the path is, to ([toX], [toY]). In a
+  /// coord that bends straight lines, the segment is drawn as small pieces,
+  /// so that it follows the coord.
+  void segment(double fromX, double fromY, double toX, double toY) {
+    final pieces = coord.preservesStraightLines ? 1 : _piecesPerCurvedSegment;
+    for (var piece = 1; piece <= pieces; piece++) {
+      final fraction = piece / pieces;
+      _lineTo(
+        fromX + (toX - fromX) * fraction,
+        fromY + (toY - fromY) * fraction,
+      );
+    }
+  }
+
+  void _lineTo(double x, double y) {
+    final point = coord.project(x, y, plotArea);
+    if (!point.isFinite) {
+      _drawing = false;
+    } else if (_drawing) {
+      path.lineTo(point.dx, point.dy);
+    } else {
+      path.moveTo(point.dx, point.dy);
+      _drawing = true;
+    }
+  }
+}

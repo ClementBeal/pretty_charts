@@ -19,6 +19,10 @@ abstract interface class Scale {
   /// `[0, 2, 4, 6, 8, 10]`.
   List<double> ticks(int count);
 
+  /// What to write next to [ticks], which come from [ticks]: `0.5` for a
+  /// linear scale, `10⁻³` for a logarithmic one, `Mar` or `14:00` for dates.
+  List<String> tickLabels(List<double> ticks);
+
   /// The scale between this one (progress 0) and [other] (progress 1), or
   /// null when they cannot be interpolated: the change is then immediate.
   Scale? lerpTo(Scale other, double progress);
@@ -35,6 +39,40 @@ abstract interface class Scale {
   /// data). A scale with a fixed domain returns itself; an automatic one
   /// returns a scale with a domain computed from [range].
   Scale fitToData(DataRange? range);
+}
+
+/// A scale whose domain is computed from the data, like `LinearScale.auto()`.
+///
+/// It is a placeholder: the chart replaces it with a real scale through
+/// [fitToData] before using it, so it cannot convert values itself.
+abstract class AutoScale implements Scale {
+  const AutoScale();
+
+  Never _notFitted() => throw StateError(
+        'An automatic scale must be fitted to the data with fitToData before '
+        'it is used',
+      );
+
+  @override
+  double normalize(double value) => _notFitted();
+
+  @override
+  double denormalize(double position) => _notFitted();
+
+  @override
+  List<double> ticks(int count) => _notFitted();
+
+  @override
+  List<String> tickLabels(List<double> ticks) => _notFitted();
+
+  @override
+  Scale? lerpTo(Scale other, double progress) => _notFitted();
+
+  @override
+  Scale zoomed(double focalPosition, double factor) => _notFitted();
+
+  @override
+  Scale panned(double distance) => _notFitted();
 }
 
 /// A coordinate system: owns its scales and converts a data point into a pixel
@@ -78,26 +116,27 @@ abstract interface class Coord {
 /// during a transition between two coords.
 ///
 /// Axes made for one kind of coord use it to fade in and out: see
-/// [findCoord].
+/// [findCoords].
 abstract interface class CoordMorph implements Coord {
   Coord get from;
   Coord get to;
   double get progress;
 }
 
-/// The [C] that [coord] shows, and how visible it is: fully in a [C], partly
-/// while morphing to or from one, not at all (null) in another coord.
+/// The [C]s that [coord] shows, each with how visible it is: one, fully, in
+/// a [C]; while morphing, the one fading out and the one fading in, among
+/// those that are [C]s; none in another coord.
 ///
 /// What an axis made for one kind of coord uses to fade in and out:
-/// `findCoord<Cartesian>(coord)` for a Cartesian axis.
-({C coord, double opacity})? findCoord<C extends Coord>(Coord coord) {
-  if (coord is C) return (coord: coord, opacity: 1);
-  if (coord is! CoordMorph) return null;
+/// `findCoords<Cartesian>(coord)` for a Cartesian axis.
+List<({C coord, double opacity})> findCoords<C extends Coord>(Coord coord) {
+  if (coord is C) return [(coord: coord, opacity: 1)];
+  if (coord is! CoordMorph) return const [];
   final CoordMorph(:from, :to, :progress) = coord;
-  // Morphing between two [C], like a Cartesian reversing an axis: it stays.
-  if (to is C) return (coord: to, opacity: from is C ? 1 : progress);
-  if (from is C) return (coord: from, opacity: 1 - progress);
-  return null;
+  return [
+    if (from is C) (coord: from, opacity: 1 - progress),
+    if (to is C) (coord: to, opacity: progress),
+  ];
 }
 
 /// Something to draw, described as data. A mark does not draw itself: the
@@ -170,15 +209,70 @@ final class RectsMark extends Mark {
   final Color color;
 }
 
+/// A data item under the pointer: a point of a line or of a scatter, or a bar.
+final class ChartHit {
+  const ChartHit({
+    required this.mark,
+    required this.index,
+    required this.x,
+    required this.y,
+  });
+
+  /// The mark the item belongs to.
+  final Mark mark;
+
+  /// The key of the layer the item comes from.
+  Object get layerKey => mark.key;
+
+  /// The position of the item in its layer: the index of the point in `x`
+  /// and `y`, or of the bar.
+  final int index;
+
+  /// The data values of the point, or of the middle of the top of the bar.
+  final double x;
+  final double y;
+
+  Color get color => switch (mark) {
+        PathMark(:final color) ||
+        PointsMark(:final color) ||
+        RectsMark(:final color) =>
+          color,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChartHit &&
+      identical(other.mark, mark) &&
+      other.index == index &&
+      other.x == x &&
+      other.y == y;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(mark), index, x, y);
+
+  @override
+  String toString() => 'ChartHit(${mark.key}, #$index, x: $x, y: $y)';
+}
+
 /// Turns data into marks. A line chart and a scatter chart are two layers;
 /// writing a new kind of chart means writing a new layer.
 abstract class ChartLayer {
   const ChartLayer({required this.key});
 
+  /// Also the key of the marks it builds, which is how a tooltip tells which
+  /// layer the data under the pointer comes from.
   final Object key;
 
   List<Mark> build();
+
+  /// How the layer appears in a `ChartLegend`, or null to leave it out.
+  LegendEntry? get legendEntry => null;
 }
+
+/// A line in a `ChartLegend`: a small [symbol] in [color], then [label].
+typedef LegendEntry = ({String label, LegendSymbol symbol, Color color});
+
+enum LegendSymbol { line, point, box }
 
 /// Explains the plot: a line, ticks and labels on one side, or a grid.
 ///

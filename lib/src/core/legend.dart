@@ -26,7 +26,7 @@ class ChartLegend extends StatelessWidget {
         runSpacing: 4,
         children: [
           for (final layer in layers)
-            if (layer.legendEntry case final entry?)
+            for (final entry in layer.legendEntries)
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

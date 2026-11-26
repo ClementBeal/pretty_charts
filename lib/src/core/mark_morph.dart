@@ -75,7 +75,8 @@ ShapesMorph absorbMark(Mark mark, Mark into) {
   };
   final pairs = [
     for (final source in sources)
-      (source, _Item.point(_closest(targets, source.x).anchor)),
+      if (_closest(targets, source.x) case final target)
+        (source, _Item.point(target.anchor, color: target.color)),
   ];
   final (start, end) = _morphPairs(mark, into, pairs);
   return (start, _reversed(end, mark.key));
@@ -105,29 +106,37 @@ ShapesMorph collapseMark(Mark mark) {
       ],
       color: start.color,
       strokeWidths: Float64List(items.length),
+      colors: start.colors,
     ),
   );
 }
 
 /// One item of a mark as a shape: its [top] from left to right, its [bottom]
-/// from right to left, its outline [stroke] pixels thick. Its [x] places it
-/// along the x axis, its [anchor] is where it is absorbed.
+/// from right to left, its outline [stroke] pixels thick, in its own [color]
+/// or, when null, that of its mark. Its [x] places it along the x axis, its
+/// [anchor] is where it is absorbed.
 final class _Item {
-  _Item(this.top, this.bottom, {this.stroke = 0})
+  _Item(this.top, this.bottom, {this.stroke = 0, this.color})
       : x = top.fold(0.0, (sum, point) => sum + point.dx) / top.length,
         anchor = top.length.isOdd
             ? top[top.length ~/ 2]
             : (top[top.length ~/ 2 - 1] + top[top.length ~/ 2]) / 2;
 
   /// A point: a shape with no size, drawn as a disc [stroke] pixels wide.
-  _Item.point(Offset point, {double stroke = 0})
-      : this([point], [point], stroke: stroke);
+  _Item.point(Offset point, {double stroke = 0, Color? color})
+      : this([point], [point], stroke: stroke, color: color);
 
   /// A bar from its two opposite corners.
-  _Item.bar(double left, double bottom, double right, double top)
-      : this(
+  _Item.bar(
+    double left,
+    double bottom,
+    double right,
+    double top, {
+    Color? color,
+  }) : this(
           [Offset(left, top), Offset(right, top)],
           [Offset(right, bottom), Offset(left, bottom)],
+          color: color,
         );
 
   /// A line, or a piece of one, of at least one point: a shape with no area,
@@ -142,6 +151,7 @@ final class _Item {
   final List<Offset> top;
   final List<Offset> bottom;
   final double stroke;
+  final Color? color;
   final double x;
   final Offset anchor;
 }
@@ -164,7 +174,13 @@ List<_Item> _itemsOf(Mark mark) {
       ],
     RectsMark(:final corners) => [
         for (var i = 0; i + 3 < corners.length; i += 4)
-          _Item.bar(corners[i], corners[i + 1], corners[i + 2], corners[i + 3]),
+          _Item.bar(
+            corners[i],
+            corners[i + 1],
+            corners[i + 2],
+            corners[i + 3],
+            color: mark.colors?[i ~/ 4],
+          ),
       ],
     ShapesMark(:final shapes, :final strokeWidths) => [
         for (final (i, shape) in shapes.indexed)
@@ -173,6 +189,7 @@ List<_Item> _itemsOf(Mark mark) {
               ring.sublist(0, ring.length ~/ 2),
               ring.sublist(ring.length ~/ 2),
               stroke: strokeWidths[i],
+              color: mark.colors?[i],
             ),
       ],
     // Its points, to be absorbed by.
@@ -266,15 +283,24 @@ ShapesMorph _morphPairs(
       shapes: starts,
       color: colorOf(from),
       strokeWidths: startStrokes,
+      colors: _colorsOf([for (final (start, _) in pairs) start], from),
     ),
     ShapesMark(
       key: to.key,
       shapes: ends,
       color: colorOf(to),
       strokeWidths: endStrokes,
+      colors: _colorsOf([for (final (_, end) in pairs) end], to),
     ),
   );
 }
+
+/// The color of each of [items], or null when none has its own: they all
+/// have that of [mark].
+List<Color>? _colorsOf(List<_Item> items, Mark mark) =>
+    items.any((item) => item.color != null)
+        ? [for (final item in items) item.color ?? colorOf(mark)]
+        : null;
 
 /// [top] then [bottom], each spread over [count] points (by default, as many
 /// as the longest of the two).
@@ -295,6 +321,7 @@ ShapesMark _shapesOf(Mark mark, List<_Item> items) => ShapesMark(
       color: colorOf(mark),
       strokeWidths:
           Float64List.fromList([for (final item in items) item.stroke]),
+      colors: _colorsOf(items, mark),
     );
 
 /// [mark] under [key]: the end of a morph read backwards, or of [mark]
@@ -304,6 +331,7 @@ ShapesMark _reversed(ShapesMark mark, Object key) => ShapesMark(
       shapes: mark.shapes,
       color: mark.color,
       strokeWidths: mark.strokeWidths,
+      colors: mark.colors,
     );
 
 _Item _closest(List<_Item> items, double x) => items.reduce(

@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'core.dart';
 import 'mark_morph.dart';
 
@@ -95,6 +97,12 @@ final class MarksTransition {
 
   static (Mark, Mark) _pair(Mark from, Mark to) => switch ((from, to)) {
         (final TextMark start, final TextMark end) => _alignTexts(start, end),
+        (
+          RectsMark(itemKeys: final startKeys?),
+          RectsMark(itemKeys: final endKeys?),
+        )
+            when !listEquals(startKeys, endKeys) =>
+          _alignRects(from as RectsMark, to as RectsMark),
         (final PathMark start, final PathMark end)
             when start.points.length != end.points.length &&
                 start.points.isNotEmpty &&
@@ -145,19 +153,29 @@ final class MarksTransition {
       );
 
   /// [start] and [end] with the same texts, in the same order: each text of
-  /// [end] comes from the same text of [start], or else from the next one
-  /// of [start] left, in order; the others grow from nothing where they end,
-  /// and the texts of [start] left shrink to nothing where they are.
+  /// [end] comes from the text of [start] with the same key when they have
+  /// keys; otherwise from the same text of [start], or else from the next
+  /// one of [start] left, in order. The others grow from nothing where they
+  /// end, and the texts of [start] left shrink to nothing where they are.
   static (TextMark, TextMark) _alignTexts(TextMark start, TextMark end) {
     final unmatched = [for (var i = 0; i < start.texts.length; i++) i];
     final sources = List<int?>.filled(end.texts.length, null);
-    for (var j = 0; j < end.texts.length; j++) {
-      final same = unmatched.indexWhere((i) => start.texts[i] == end.texts[j]);
-      if (same != -1) sources[j] = unmatched.removeAt(same);
-    }
-    for (var j = 0; j < end.texts.length; j++) {
-      if (sources[j] == null && unmatched.isNotEmpty) {
-        sources[j] = unmatched.removeAt(0);
+    final (startKeys, endKeys) = (start.itemKeys, end.itemKeys);
+    if (startKeys != null && endKeys != null) {
+      for (var j = 0; j < end.texts.length; j++) {
+        final same = unmatched.indexWhere((i) => startKeys[i] == endKeys[j]);
+        if (same != -1) sources[j] = unmatched.removeAt(same);
+      }
+    } else {
+      for (var j = 0; j < end.texts.length; j++) {
+        final same =
+            unmatched.indexWhere((i) => start.texts[i] == end.texts[j]);
+        if (same != -1) sources[j] = unmatched.removeAt(same);
+      }
+      for (var j = 0; j < end.texts.length; j++) {
+        if (sources[j] == null && unmatched.isNotEmpty) {
+          sources[j] = unmatched.removeAt(0);
+        }
       }
     }
 
@@ -192,6 +210,79 @@ final class MarksTransition {
           positions: startPositions, texts: texts, fontSizes: startSizes),
       _copyText(end,
           positions: endPositions, texts: texts, fontSizes: endSizes),
+    );
+  }
+
+  /// [start] and [end] with the same rectangles, in the same order: each
+  /// rectangle moves to the one with the same key. One that comes in grows
+  /// along x from nothing, from the right side of the rectangle before it;
+  /// one that leaves shrinks the same way, as the slices of a pie or the
+  /// parts of a stacked bar make room for each other.
+  static (RectsMark, RectsMark) _alignRects(RectsMark start, RectsMark end) {
+    final (startKeys, endKeys) = (start.itemKeys!, end.itemKeys!);
+    final startIndexOf = {for (final (i, key) in startKeys.indexed) key: i};
+    final endIndexOf = {for (final (i, key) in endKeys.indexed) key: i};
+    final (startCorners, endCorners) = (<double>[], <double>[]);
+    final (startColors, endColors) = (<Color>[], <Color>[]);
+    // Where the rectangle before the next one ends, along x.
+    var (startEdge, endEdge) = (
+      start.corners.isEmpty ? 0.0 : start.corners[0],
+      end.corners.isEmpty ? 0.0 : end.corners[0],
+    );
+
+    List<double> rect(RectsMark mark, int index) =>
+        mark.corners.sublist(index * 4, index * 4 + 4);
+    // [mark]'s rectangle [index] shrunk to nothing at [edge], along x.
+    List<double> collapsed(RectsMark mark, int index, double edge) => [
+          edge,
+          mark.corners[index * 4 + 1],
+          edge,
+          mark.corners[index * 4 + 3],
+        ];
+    void add(int? from, int? to) {
+      final startRect =
+          from != null ? rect(start, from) : collapsed(end, to!, startEdge);
+      final endRect =
+          to != null ? rect(end, to) : collapsed(start, from!, endEdge);
+      startCorners.addAll(startRect);
+      endCorners.addAll(endRect);
+      startColors.add(from != null ? start.colorAt(from) : end.colorAt(to!));
+      endColors.add(to != null ? end.colorAt(to) : start.colorAt(from!));
+      (startEdge, endEdge) = (startRect[2], endRect[2]);
+    }
+
+    var next = 0;
+    // The rectangles of [start] that leave, up to [index], in order.
+    void addLeaving(int index) {
+      for (; next < index; next++) {
+        if (!endIndexOf.containsKey(startKeys[next])) add(next, null);
+      }
+    }
+
+    for (final (j, key) in endKeys.indexed) {
+      if (startIndexOf[key] case final i?) {
+        addLeaving(i);
+        next = math.max(next, i + 1);
+        add(i, j);
+      } else {
+        add(null, j);
+      }
+    }
+    addLeaving(startKeys.length);
+
+    return (
+      RectsMark(
+        key: start.key,
+        corners: Float64List.fromList(startCorners),
+        color: start.color,
+        colors: startColors,
+      ),
+      RectsMark(
+        key: end.key,
+        corners: Float64List.fromList(endCorners),
+        color: end.color,
+        colors: endColors,
+      ),
     );
   }
 
@@ -283,6 +374,14 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         key: end.key,
         corners: _lerpCoordinates(start.corners, end.corners, progress),
         color: Color.lerp(start.color, end.color, progress)!,
+        colors: _lerpColors(
+          start.colors,
+          end.colors,
+          start.corners.length ~/ 4,
+          start.colorAt,
+          end.colorAt,
+          progress,
+        ),
       ),
     (final TextMark start, final TextMark end) => TextMark(
         key: end.key,
@@ -308,10 +407,35 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         color: Color.lerp(start.color, end.color, progress)!,
         strokeWidths:
             _lerpCoordinates(start.strokeWidths, end.strokeWidths, progress),
+        colors: _lerpColors(
+          start.colors,
+          end.colors,
+          end.shapes.length,
+          start.colorAt,
+          end.colorAt,
+          progress,
+        ),
       ),
     _ => to,
   };
 }
+
+/// The color of each of [count] items between [start] and [end], or null
+/// when the items of neither have their own: they have that of their mark.
+List<Color>? _lerpColors(
+  List<Color>? start,
+  List<Color>? end,
+  int count,
+  Color Function(int index) startColorAt,
+  Color Function(int index) endColorAt,
+  double progress,
+) =>
+    start == null && end == null
+        ? null
+        : [
+            for (var i = 0; i < count; i++)
+              Color.lerp(startColorAt(i), endColorAt(i), progress)!,
+          ];
 
 /// The size of each text of [mark].
 Float64List _fontSizesOf(TextMark mark) {

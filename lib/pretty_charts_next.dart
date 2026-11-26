@@ -17,6 +17,7 @@ export 'src/core/legend.dart';
 export 'src/core/linear_scale.dart';
 export 'src/core/log_scale.dart';
 export 'src/core/number_format.dart';
+export 'src/core/pie_layer.dart';
 export 'src/core/polar.dart';
 export 'src/core/polar_axis.dart';
 export 'src/core/polygon_layer.dart';

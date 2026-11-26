@@ -157,17 +157,20 @@ void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
         ..drawCircle(center, _highlightRadius, stroke..color = color);
     case TextMark():
       return;
-    case ShapesMark(:final shapes, :final color):
+    case ShapesMark(:final shapes):
       if (hit.index >= shapes.length) return;
       canvas.drawPath(
         _shapePath(shapes[hit.index], coord, plotArea),
-        stroke..color = Color.lerp(color, _black, 0.4)!,
+        stroke..color = Color.lerp(hit.color, _black, 0.4)!,
       );
-    case RectsMark(:final corners, :final color):
+    case RectsMark(:final corners):
       final path = _rectPath(corners, hit.index * 4, coord, plotArea);
       if (path == null) return;
       // Darker than the bar, to stand out on it.
-      canvas.drawPath(path, stroke..color = Color.lerp(color, _black, 0.4)!);
+      canvas.drawPath(
+        path,
+        stroke..color = Color.lerp(hit.color, _black, 0.4)!,
+      );
   }
 }
 
@@ -202,14 +205,20 @@ void _paintPath(Canvas canvas, PathMark mark, Coord coord, Rect plotArea) {
   );
 }
 
-/// All the rectangles of [mark] as one path, in a single draw call.
+/// All the rectangles of [mark] of the same color as one path, in a single
+/// draw call per color.
 void _paintRects(Canvas canvas, RectsMark mark, Coord coord, Rect plotArea) {
-  final path = Path();
+  final paths = <Color, Path>{};
   for (var i = 0; i < mark.corners.length; i += 4) {
     final rect = _rectPath(mark.corners, i, coord, plotArea);
-    if (rect != null) path.addPath(rect, Offset.zero);
+    if (rect == null) continue;
+    paths
+        .putIfAbsent(mark.colorAt(i ~/ 4), Path.new)
+        .addPath(rect, Offset.zero);
   }
-  canvas.drawPath(path, Paint()..color = mark.color);
+  for (final MapEntry(key: color, value: path) in paths.entries) {
+    canvas.drawPath(path, Paint()..color = color);
+  }
 }
 
 /// The outline of the rectangle starting at [start] in [corners], or null
@@ -240,19 +249,23 @@ Path? _rectPath(Float64List corners, int start, Coord coord, Rect plotArea) {
   return path.path..close();
 }
 
-/// All the shapes of [mark] as one filled path and one outline per outline
-/// width, in as few draw calls: where shapes overlap, as bars splitting apart,
-/// they look like one.
+/// All the shapes of [mark] as one filled path per color and one outline per
+/// color and width, in as few draw calls: where shapes overlap, as bars
+/// splitting apart, they look like one.
 void _paintShapes(Canvas canvas, ShapesMark mark, Coord coord, Rect plotArea) {
-  final fill = _GappedPath(coord, plotArea);
-  final outlines = <double, _GappedPath>{};
+  final fills = <Color, _GappedPath>{};
+  final outlines = <(Color, double), _GappedPath>{};
   for (final (i, shape) in mark.shapes.indexed) {
     if (shape.isEmpty) continue;
-    final width = mark.strokeWidths[i];
+    final (color, width) = (mark.colorAt(i), mark.strokeWidths[i]);
+    final fill = fills.putIfAbsent(color, () => _GappedPath(coord, plotArea));
     for (final path in [
       fill,
       if (width > 0)
-        outlines.putIfAbsent(width, () => _GappedPath(coord, plotArea)),
+        outlines.putIfAbsent(
+          (color, width),
+          () => _GappedPath(coord, plotArea),
+        ),
     ]) {
       path.moveTo(shape[0], shape[1]);
       for (var i = 2; i < shape.length; i += 2) {
@@ -270,13 +283,16 @@ void _paintShapes(Canvas canvas, ShapesMark mark, Coord coord, Rect plotArea) {
     fill.path.close();
   }
 
-  canvas.drawPath(fill.path, Paint()..color = mark.color);
-  for (final MapEntry(key: width, value: outline) in outlines.entries) {
+  for (final MapEntry(key: color, value: fill) in fills.entries) {
+    canvas.drawPath(fill.path, Paint()..color = color);
+  }
+  for (final MapEntry(key: (color, width), value: outline)
+      in outlines.entries) {
     canvas.drawPath(
       outline.path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..color = mark.color
+        ..color = color
         ..strokeWidth = width
         ..strokeJoin = StrokeJoin.round
         ..strokeCap = StrokeCap.round,

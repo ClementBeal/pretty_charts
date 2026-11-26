@@ -4,6 +4,7 @@ import 'bubble_screen.dart';
 import 'growth_screen.dart';
 import 'line_and_scatter_screen.dart';
 import 'monthly_weather_screen.dart';
+import 'pie_screen.dart';
 import 'soil_screen.dart';
 
 void main() => runApp(const Example2App());
@@ -15,7 +16,7 @@ class Example2App extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'pretty_charts next',
     home: DefaultTabController(
-      length: 5,
+      length: 6,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('pretty_charts next'),
@@ -26,6 +27,7 @@ class Example2App extends StatelessWidget {
               Tab(text: 'Growth'),
               Tab(text: 'Bubbles'),
               Tab(text: 'Soil'),
+              Tab(text: 'Pie'),
             ],
           ),
         ),
@@ -38,6 +40,7 @@ class Example2App extends StatelessWidget {
             GrowthScreen(),
             BubbleScreen(),
             SoilScreen(),
+            PieScreen(),
           ],
         ),
       ),

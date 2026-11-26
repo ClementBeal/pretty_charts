@@ -223,6 +223,8 @@ final class RectsMark extends Mark {
     required super.key,
     required this.corners,
     required this.color,
+    this.colors,
+    this.itemKeys,
   });
 
   /// Two opposite corners per rectangle, in data coordinates, interleaved:
@@ -232,7 +234,21 @@ final class RectsMark extends Mark {
   /// and animates them the same way.
   final Float64List corners;
 
+  /// The color of every rectangle when [colors] is null, and of the mark as
+  /// a whole: what tells marks of the same series apart from the others.
   final Color color;
+
+  /// One color per rectangle, or null when they all have [color]: the
+  /// slices of a pie.
+  final List<Color>? colors;
+
+  /// One key per rectangle, or null. With keys, a transition moves each
+  /// rectangle to the one with the same key, whatever their order and
+  /// number: a slice that comes in grows from nothing between its
+  /// neighbors, along x, one that leaves shrinks there.
+  final List<Object>? itemKeys;
+
+  Color colorAt(int index) => colors?[index] ?? color;
 }
 
 /// Filled shapes with a round outline: what marks of different kinds morph
@@ -250,6 +266,7 @@ final class ShapesMark extends Mark {
     required this.shapes,
     required this.color,
     required this.strokeWidths,
+    this.colors,
   });
 
   /// Each shape as the data points around it, interleaved: `x0, y0, x1, y1,
@@ -263,6 +280,12 @@ final class ShapesMark extends Mark {
   /// line, the diameter of a point. One per shape, so that bubbles keep their
   /// sizes.
   final Float64List strokeWidths;
+
+  /// One color per shape, or null when they all have [color]: the slices of
+  /// a pie keep theirs while morphing.
+  final List<Color>? colors;
+
+  Color colorAt(int index) => colors?[index] ?? color;
 }
 
 /// Words written at data points: names of regions, values of slices.
@@ -279,6 +302,7 @@ final class TextMark extends Mark {
     this.fontSize = 12,
     this.fontSizes,
     this.offset = Offset.zero,
+    this.itemKeys,
   });
 
   /// Where each text is centered, in data coordinates, interleaved: `x0, y0,
@@ -301,10 +325,23 @@ final class TextMark extends Mark {
   /// -12)` writes it above a point.
   final Offset offset;
 
+  /// One key per text, or null. With keys, a transition moves each text to
+  /// the one with the same key; without, to the same words, else in order.
+  final List<Object>? itemKeys;
+
   double fontSizeAt(int index) => fontSizes?[index] ?? fontSize;
 }
 
-/// The color [mark] is drawn in.
+/// The color of the item [index] of [mark]: the bar or the shape of that
+/// index when they each have their own, else the color of [mark].
+Color colorOfItem(Mark mark, int index) => switch (mark) {
+      RectsMark() => mark.colorAt(index),
+      ShapesMark() => mark.colorAt(index),
+      _ => colorOf(mark),
+    };
+
+/// The color [mark] is drawn in, or the one that stands for it when its
+/// items each have their own.
 Color colorOf(Mark mark) => switch (mark) {
       PathMark(:final color) ||
       PointsMark(:final color) ||
@@ -345,7 +382,7 @@ final class ChartHit {
   /// `LineLayer.from(measures, …)`, the measure.
   final Object? item;
 
-  Color get color => colorOf(mark);
+  Color get color => colorOfItem(mark, index);
 
   @override
   bool operator ==(Object other) =>
@@ -375,6 +412,12 @@ abstract class ChartLayer {
 
   /// How the layer appears in a `ChartLegend`, or null to leave it out.
   LegendEntry? get legendEntry => null;
+
+  /// Its lines in a `ChartLegend`: its [legendEntry], or one per item for a
+  /// layer whose items each have a color, like the slices of a pie.
+  List<LegendEntry> get legendEntries => [
+        if (legendEntry case final entry?) entry,
+      ];
 
   /// The data item behind the item [index] of the marks it builds: the
   /// object a point or a bar comes from, given back to a tooltip. Null when

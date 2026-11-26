@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/rendering.dart';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -231,6 +233,125 @@ void main() {
       await tester.tapAt(Offset.lerp(cornerPixel, pointPixel, 0.1)!);
       expect(selected?.layerKey, 'floor');
       expect((selected?.x, selected?.y, selected?.z), (10, 0, 0));
+    });
+
+    testWidgets('hides the part of a line behind a surface', (tester) async {
+      // A flat surface at z = 5, and a single segment from below it to above
+      // it: its lower half is hidden, its upper half shows.
+      const area = Rect.fromLTWH(0, 0, 400, 300);
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: key,
+              child: SizedBox(
+                width: 400,
+                height: 300,
+                child: Chart(
+                  coord: box(),
+                  layers: const [
+                    SurfaceLayer(
+                      key: 'floor',
+                      values: [5, 5, 5, 5],
+                      columns: 2,
+                      x: (min: 0, max: 10),
+                      y: (min: 0, max: 10),
+                      colorScale: ColorScale([Color(0xFF0000FF)]),
+                    ),
+                    Line3DLayer(
+                      key: 'line',
+                      x: [5, 5],
+                      y: [5, 5],
+                      z: [0, 10],
+                      color: red,
+                      strokeWidth: 6,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final pixels = (await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        return (await image.toByteData())!;
+      }))!;
+      bool isRed(double x, double y, double z) {
+        final pixel = box().project3D(x, y, z, area).pixel;
+        final offset = (pixel.dy.round() * 400 + pixel.dx.round()) * 4;
+        return pixels.getUint8(offset) > 200 &&
+            pixels.getUint8(offset + 2) < 50;
+      }
+
+      expect(isRed(5, 5, 3.5), isFalse, reason: 'below the surface');
+      expect(isRed(5, 5, 9), isTrue, reason: 'above the surface');
+    });
+
+    testWidgets('zoomed in, draws the marks as far as the walls go', (
+      tester,
+    ) async {
+      // Zoomed in, the box reaches beyond the plot area, into the room
+      // left for the axes.
+      final coord = box(const Camera(zoom: 2));
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: RepaintBoundary(
+              key: key,
+              child: SizedBox(
+                width: 400,
+                height: 300,
+                child: Chart(
+                  coord: coord,
+                  axes: const [Cartesian3DAxis(xTitle: 'x', zTitle: 'z')],
+                  layers: const [
+                    Line3DLayer(
+                      key: 'line',
+                      x: [0, 10],
+                      y: [10, 10],
+                      z: [5, 5],
+                      color: red,
+                      strokeWidth: 6,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final plotArea =
+          tester.renderObject<RenderChart>(find.byType(Chart)).plotArea;
+      final boundary =
+          key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      final pixels = (await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        return (await image.toByteData())!;
+      }))!;
+      // Where the line leaves the plot area, and goes on in the margin.
+      final inMargin = [
+        for (var x = 0.0; x <= 10; x += 0.25)
+          coord.project3D(x, 10, 5, plotArea).pixel,
+      ].where(
+        (pixel) =>
+            !plotArea.contains(pixel) &&
+            const Rect.fromLTWH(2, 2, 396, 296).contains(pixel),
+      );
+      expect(inMargin, isNotEmpty);
+      for (final pixel in inMargin) {
+        final offset = (pixel.dy.round() * 400 + pixel.dx.round()) * 4;
+        expect(pixels.getUint8(offset), greaterThan(200), reason: '$pixel');
+        expect(pixels.getUint8(offset + 2), lessThan(50), reason: '$pixel');
+      }
     });
 
     testWidgets('rotates when dragged', (tester) async {

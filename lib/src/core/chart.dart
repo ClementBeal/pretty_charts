@@ -479,7 +479,9 @@ class RenderChart extends RenderBox {
 
   /// The data item at [position], a pixel of the chart, or null.
   ChartHit? hitAt(Offset position) {
-    if (!_plotArea.contains(position)) return null;
+    // Zoomed in, a 3D box shows marks beyond the plot area: see paint.
+    final area = coordOnScreen is Coord3D ? Offset.zero & size : _plotArea;
+    if (!area.contains(position)) return null;
     // The marks left out of the clip cannot be pointed at.
     if (coordOnScreen.clip(_plotArea) case final clip?
         when !clip.contains(position)) {
@@ -751,13 +753,24 @@ class RenderChart extends RenderBox {
     final coord = coordOnScreen;
     _marksOnScreen = _marksTransition.at(_progress);
 
+    // Zoomed in, a 3D box reaches beyond the plot area, into the room of
+    // the axes and out of the chart: its walls and the marks in it go as
+    // far as the edges of the chart, and stop there together.
+    final is3D = coord is Coord3D;
+    final markArea = is3D ? offset & size : plotArea;
+    if (is3D) {
+      canvas
+        ..save()
+        ..clipRect(markArea);
+    }
+
     // Under the marks: a grid must not hide the data.
     for (final axis in _axes) {
       axis.paint(canvas, coord, plotArea);
     }
 
     canvas.save();
-    canvas.clipRect(plotArea);
+    canvas.clipRect(markArea);
     if (coord.clip(plotArea) case final clip?) canvas.clipPath(clip);
     for (final mark in _marksOnScreen) {
       if (mark is! Mark3D) paintMark(canvas, mark, coord, plotArea);
@@ -778,6 +791,7 @@ class RenderChart extends RenderBox {
     for (final axis in _axes) {
       axis.paintOver(canvas, coord, plotArea);
     }
+    if (is3D) canvas.restore();
   }
 }
 

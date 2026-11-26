@@ -11,10 +11,11 @@ import 'core.dart';
 /// In a coord with two axes, z is left out: the items are drawn as seen from
 /// above, in the order of the marks.
 ///
-/// Each point, each segment of a line and each cell of a surface is drawn
-/// at its average depth, as a painter would. Items that cross each other,
-/// like a line through a surface, are not cut where they cross: the one in
-/// front at its middle covers the other.
+/// Each point, each piece of a line and each cell of a surface is drawn at
+/// its average depth, as a painter would. Lines are cut into pieces a few
+/// pixels long, so that a line going through a surface disappears where it
+/// goes under: give or take the size of a cell of the surface, and of a
+/// point, which is drawn whole in front of or behind what it touches.
 void paint3DMarks(
   Canvas canvas,
   List<Mark3D> marks,
@@ -23,7 +24,14 @@ void paint3DMarks(
 ) {
   if (marks.isEmpty) return;
   final projected = [
-    for (final mark in marks) _Projected.of(mark, coord, plotArea),
+    for (final mark in marks)
+      _Projected.of(
+        mark is Path3DMark && coord is Coord3D
+            ? _cutIntoPieces(mark, coord, plotArea)
+            : mark,
+        coord,
+        plotArea,
+      ),
   ];
 
   // The items of every mark, as (mark, item, depth), sorted from the
@@ -68,6 +76,59 @@ void paint3DMarks(
     start = end;
   }
 }
+
+/// [line] with points added along its segments, so that none is longer
+/// than [_pieceLength] on screen: each piece is drawn at its own depth.
+Path3DMark _cutIntoPieces(Path3DMark line, Coord3D coord, Rect plotArea) {
+  final points = line.points;
+  final count = line.length;
+  if (count < 2) return line;
+  final pixels = [
+    for (var i = 0; i < count; i++)
+      coord
+          .project3D(
+              points[i * 3], points[i * 3 + 1], points[i * 3 + 2], plotArea)
+          .pixel,
+  ];
+  // How many pieces each segment is cut into.
+  final pieces = [
+    for (var i = 0; i + 1 < count; i++)
+      switch ((pixels[i + 1] - pixels[i]).distance / _pieceLength) {
+        final ratio when ratio.isFinite =>
+          ratio.ceil().clamp(1, _maxPiecesPerSegment),
+        _ => 1,
+      },
+  ];
+  final total = pieces.fold(1, (sum, pieces) => sum + pieces);
+  if (total == count) return line;
+
+  final cut = Float64List(total * 3);
+  var written = 0;
+  for (var i = 0; i + 1 < count; i++) {
+    for (var piece = 0; piece < pieces[i]; piece++) {
+      final fraction = piece / pieces[i];
+      for (var axis = 0; axis < 3; axis++) {
+        final (start, end) = (points[i * 3 + axis], points[i * 3 + 3 + axis]);
+        cut[written++] = start + (end - start) * fraction;
+      }
+    }
+  }
+  cut.setRange(written, written + 3, points, (count - 1) * 3);
+  return Path3DMark(
+    key: line.key,
+    points: cut,
+    color: line.color,
+    strokeWidth: line.strokeWidth,
+    opacity: line.opacity,
+  );
+}
+
+/// In pixels: short enough for a line to go under a surface about where it
+/// crosses it.
+const _pieceLength = 6.0;
+
+/// A segment crossing the whole plot needs no more.
+const _maxPiecesPerSegment = 256;
 
 /// An item of a mark, drawn at [depth]: a point, the segment from point
 /// [index] to the next one, or the cell of a surface whose bottom left

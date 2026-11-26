@@ -27,4 +27,5 @@ export 'src/core/ternary.dart';
 export 'src/core/ternary_axis.dart';
 export 'src/core/text_layer.dart';
 export 'src/core/time_scale.dart';
+export 'src/core/treemap_layer.dart';
 export 'src/core/xy_layer.dart';

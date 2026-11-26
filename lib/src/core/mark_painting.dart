@@ -216,6 +216,7 @@ void _paintPath(Canvas canvas, PathMark mark, Coord coord, Rect plotArea) {
 /// draw call per color.
 void _paintRects(Canvas canvas, RectsMark mark, Coord coord, Rect plotArea) {
   final paths = <Color, Path>{};
+  final borders = Path();
   for (var i = 0; i < mark.corners.length; i += 4) {
     final rect = _rectPath(
       mark.corners,
@@ -228,9 +229,19 @@ void _paintRects(Canvas canvas, RectsMark mark, Coord coord, Rect plotArea) {
     paths
         .putIfAbsent(mark.colorAt(i ~/ 4), Path.new)
         .addPath(rect, Offset.zero);
+    if (mark.borderWidth > 0) borders.addPath(rect, Offset.zero);
   }
   for (final MapEntry(key: color, value: path) in paths.entries) {
     canvas.drawPath(path, Paint()..color = color);
+  }
+  if (mark.borderWidth > 0) {
+    canvas.drawPath(
+      borders,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..color = mark.borderColor
+        ..strokeWidth = mark.borderWidth,
+    );
   }
 }
 

@@ -226,6 +226,8 @@ final class RectsMark extends Mark {
     this.colors,
     this.itemKeys,
     this.pulls,
+    this.borderColor = const Color(0x00000000),
+    this.borderWidth = 0,
   });
 
   /// Two opposite corners per rectangle, in data coordinates, interleaved:
@@ -254,6 +256,14 @@ final class RectsMark extends Mark {
   /// when none moves: a slice pulled out of its pie along its middle, a
   /// part lifted out of a stacked bar.
   final Float64List? pulls;
+
+  /// The line around each rectangle, [borderWidth] pixels wide, drawn over
+  /// all of them: between rectangles side by side, as the tiles of a
+  /// treemap, it separates them.
+  final Color borderColor;
+
+  /// In pixels. No border at 0.
+  final double borderWidth;
 
   Color colorAt(int index) => colors?[index] ?? color;
 

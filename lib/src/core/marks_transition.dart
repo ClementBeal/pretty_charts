@@ -310,6 +310,8 @@ final class MarksTransition {
         color: start.color,
         colors: startColors,
         pulls: Float64List.fromList(startPulls),
+        borderColor: start.borderColor,
+        borderWidth: start.borderWidth,
       ),
       RectsMark(
         key: end.key,
@@ -317,6 +319,8 @@ final class MarksTransition {
         color: end.color,
         colors: endColors,
         pulls: Float64List.fromList(endPulls),
+        borderColor: end.borderColor,
+        borderWidth: end.borderWidth,
       ),
     );
   }
@@ -422,6 +426,8 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         pulls: start.pulls == null && end.pulls == null
             ? null
             : _lerpCoordinates(_pullsOf(start), _pullsOf(end), progress),
+        borderColor: Color.lerp(start.borderColor, end.borderColor, progress)!,
+        borderWidth: lerpDouble(start.borderWidth, end.borderWidth, progress)!,
       ),
     (final TextMark start, final TextMark end) => TextMark(
         key: end.key,

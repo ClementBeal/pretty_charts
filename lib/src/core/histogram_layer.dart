@@ -1,9 +1,8 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'binning.dart';
 import 'core.dart';
-import 'linear_scale.dart';
 
 /// A bin of a [HistogramLayer]: from [min] to [max] along x, and how many
 /// values fall in it.
@@ -58,50 +57,15 @@ final class HistogramLayer extends ChartLayer {
       for (final value in values)
         if (value.isFinite) value,
     ];
-    final edges = this.edges ?? _roundEdges(finite);
+    final edges = this.edges ?? roundEdges(finite, binCount);
     if (edges.length < 2) return const [];
     final counts = List.filled(edges.length - 1, 0);
     for (final value in finite) {
-      if (value < edges.first || value > edges.last) continue;
-      // The last bin also holds the values at its end.
-      var bin = _upperBound(edges, value) - 1;
-      bin = math.min(bin, counts.length - 1);
-      counts[bin]++;
+      if (binOf(edges, value) case final bin?) counts[bin]++;
     }
     return [
       for (var i = 0; i < counts.length; i++)
         (min: edges[i], max: edges[i + 1], count: counts[i]),
-    ];
-  }
-
-  /// The index of the first edge above [value].
-  static int _upperBound(List<double> edges, double value) {
-    var (low, high) = (0, edges.length);
-    while (low < high) {
-      final middle = (low + high) ~/ 2;
-      if (edges[middle] <= value) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    return low;
-  }
-
-  /// Round edges around [values], about [binCount] bins apart.
-  List<double> _roundEdges(List<double> values) {
-    if (values.isEmpty) return const [];
-    final (low, high) = (values.reduce(math.min), values.reduce(math.max));
-    if (low == high) return [low - 0.5, high + 0.5];
-    final ticks = LinearScale(low, high).ticks(binCount);
-    final step = ticks.length >= 2 ? ticks[1] - ticks[0] : high - low;
-    final first = (low / step).floor() * step;
-    // The last bin holds the values at its end: enough bins to reach high.
-    final count = math.max(1, ((high - first) / step - 1e-9).ceil());
-    return [
-      for (var i = 0; i <= count; i++)
-        // Without rounding errors: 0.30000000000000004 is 0.3.
-        double.parse((first + i * step).toStringAsPrecision(12)),
     ];
   }
 

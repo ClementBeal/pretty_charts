@@ -391,6 +391,7 @@ final class MarksTransition {
         offset: mark.offset,
         bounds: bounds ?? mark.bounds,
         outward: mark.outward,
+        anchor: mark.anchor,
       );
 
   static (PathMark, PathMark) _alignLines(PathMark start, PathMark end) {
@@ -513,6 +514,7 @@ Mark lerpMark(Mark from, Mark to, double progress) {
           _ => end.bounds,
         },
         outward: end.outward,
+        anchor: end.anchor,
       ),
     (final ContourMark start, final ContourMark end) => ContourMark(
         key: end.key,

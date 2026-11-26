@@ -2,8 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'bubble_screen.dart';
 import 'contour_screen.dart';
+import 'dashboard_screen.dart';
 import 'dependency_wheel_screen.dart';
+import 'distributions_screen.dart';
 import 'dot_plot_screen.dart';
+import 'finance_screen.dart';
+import 'flows_screen.dart';
 import 'growth_screen.dart';
 import 'line_and_scatter_screen.dart';
 import 'monthly_weather_screen.dart';
@@ -13,6 +17,7 @@ import 'soil_screen.dart';
 import 'statistics_screen.dart';
 import 'surface_screen.dart';
 import 'treemap_screen.dart';
+import 'vector_fields_screen.dart';
 
 void main() => runApp(const Example2App());
 
@@ -23,7 +28,7 @@ class Example2App extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Pretty Charts',
     home: DefaultTabController(
-      length: 13,
+      length: 18,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Pretty Charts'),
@@ -44,6 +49,11 @@ class Example2App extends StatelessWidget {
               Tab(text: 'Surface 3D'),
               Tab(text: 'Scatter 3D'),
               Tab(text: 'Statistics'),
+              Tab(text: 'Distributions'),
+              Tab(text: 'Finance'),
+              Tab(text: 'Flows'),
+              Tab(text: 'Vector fields'),
+              Tab(text: 'Dashboard'),
             ],
           ),
         ),
@@ -64,6 +74,11 @@ class Example2App extends StatelessWidget {
             SurfaceScreen(),
             Scatter3DScreen(),
             StatisticsScreen(),
+            DistributionsScreen(),
+            FinanceScreen(),
+            FlowsScreen(),
+            VectorFieldsScreen(),
+            DashboardScreen(),
           ],
         ),
       ),

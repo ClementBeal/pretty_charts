@@ -11,6 +11,14 @@ them, and animates every change:
 - layers: `LineLayer`, `ScatterLayer`, `BubbleLayer`, `BarLayer`,
   `PolygonLayer`, `TextLayer`, `PieLayer`, `TreemapLayer`,
   `DependencyWheelLayer`, `ContourLayer`
+- statistics: `HistogramLayer`, `BoxPlotLayer`, `ErrorBarLayer`,
+  `AreaLayer`, `StackedAreaLayer`, `ViolinLayer`, `DensityLayer` (and
+  `kernelDensityOf`), `Histogram2DLayer`, `HexbinLayer`
+- finance: `CandlestickLayer`, as candles or OHLC bars
+- hierarchies and flows: `SunburstLayer` (an icicle chart in a
+  `Cartesian`), `SankeyLayer`
+- vector fields: `QuiverLayer`, `StreamlineLayer`
+- dashboards: `GaugeLayer`, `FunnelLayer`, `CalendarHeatmapLayer`
 - axes, grids, a `ChartLegend`, a `ColorBar` and color scales
 - zoom and pan, tooltips, taps on the data
 

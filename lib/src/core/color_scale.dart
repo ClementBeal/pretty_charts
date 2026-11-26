@@ -48,6 +48,14 @@ final class ColorScale {
     Color(0xFFFCFDBF),
   ]);
 
+  /// From light to dark green, as the days of a GitHub profile.
+  static const greens = ColorScale([
+    Color(0xFF9BE9A8),
+    Color(0xFF40C463),
+    Color(0xFF30A14E),
+    Color(0xFF216E39),
+  ]);
+
   /// From blue to red through white, for values on both sides of a middle:
   /// below and above 0, colder and warmer.
   static const blueRed = ColorScale([

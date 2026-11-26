@@ -84,8 +84,20 @@ Column(children: [
 | Surface (3D)     | `SurfaceLayer`, with contours | `Cartesian3D`, `Cartesian` (heatmap) |
 | 3D scatter       | `Scatter3DLayer`       | `Cartesian3D`                   |
 | 3D line          | `Line3DLayer`          | `Cartesian3D`                   |
+| Violin plot      | `ViolinLayer`          | `Cartesian`                     |
+| Density (KDE)    | `DensityLayer`         | `Cartesian`                     |
+| 2D histogram, hexbin | `Histogram2DLayer`, `HexbinLayer` | `Cartesian`          |
+| Candlestick, OHLC | `CandlestickLayer`    | `Cartesian` with `TimeScale`    |
+| Sunburst, icicle | `SunburstLayer`        | `Polar` (sunburst), `Cartesian` (icicle) |
+| Sankey diagram   | `SankeyLayer`          | `Cartesian`                     |
+| Quiver (arrows)  | `QuiverLayer`          | `Cartesian`                     |
+| Streamlines      | `StreamlineLayer`      | `Cartesian`                     |
+| Gauge            | `GaugeLayer`           | `Polar`                         |
+| Funnel           | `FunnelLayer`          | `Cartesian` with `CategoryScale` |
+| Calendar heatmap | `CalendarHeatmapLayer` | `Cartesian` with `TimeScale` and `CategoryScale` |
 
 Texts can be written at data points with a `TextLayer`. A `ColorBar` shows
-what the colors of a contour plot or a surface stand for. In a
+what the colors of a contour plot, a surface, binned points or arrows
+stand for. In a
 `Cartesian3D`, 3D scatters and lines can cast their shadows on the walls of
 the box.

@@ -355,6 +355,7 @@ final class TextMark extends Mark {
     this.itemKeys,
     this.bounds,
     this.outward = false,
+    this.anchor = TextAnchor.center,
   });
 
   /// Where each text is centered, in data coordinates, interleaved: `x0, y0,
@@ -393,7 +394,24 @@ final class TextMark extends Mark {
   /// in a `Cartesian`.
   final bool outward;
 
+  /// Where each text stands along x from its position, unless [outward]:
+  /// centered on it, or just after it or before it, as the names of the
+  /// nodes beside them.
+  final TextAnchor anchor;
+
   double fontSizeAt(int index) => fontSizes?[index] ?? fontSize;
+}
+
+/// Where a text of a [TextMark] stands along x from its position.
+enum TextAnchor {
+  /// Centered on it.
+  center,
+
+  /// Starting just after it, on its right.
+  start,
+
+  /// Ending just before it, on its left.
+  end,
 }
 
 /// A value at each point of a grid, drawn as regions between [levels],

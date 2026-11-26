@@ -486,6 +486,13 @@ void _paintTexts(Canvas canvas, TextMark mark, Coord coord, Rect plotArea) {
       TextStyle(color: mark.color, fontSize: fontSize),
     );
     var middle = center + mark.offset;
+    if (!mark.outward) {
+      middle += switch (mark.anchor) {
+        TextAnchor.center => Offset.zero,
+        TextAnchor.start => Offset(text.width / 2 + _outwardGap, 0),
+        TextAnchor.end => Offset(-text.width / 2 - _outwardGap, 0),
+      };
+    }
     if (mark.outward) {
       final direction = _outwardAt(
         mark.positions[i * 2],
@@ -511,7 +518,8 @@ void _paintTexts(Canvas canvas, TextMark mark, Coord coord, Rect plotArea) {
 
 const _smallestFontSize = 1.0;
 
-/// Between a text written outward and its position, in pixels.
+/// Between a text written outward, or beside its position, and its
+/// position, in pixels.
 const _outwardGap = 4.0;
 
 /// The direction on screen in which y grows at ([x], [y]), or null when

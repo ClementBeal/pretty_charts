@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'binning.dart';
 import 'color_scale.dart';
 import 'contours.dart';
 import 'core.dart';
@@ -155,17 +156,7 @@ final class SurfaceLayer extends ChartLayer {
   }
 
   /// The smallest and the largest heights, or null when there are none.
-  DataRange? get valueRange => _rangeOf(_grid.values);
-
-  static DataRange? _rangeOf(Float64List values) {
-    var (min, max) = (double.infinity, double.negativeInfinity);
-    for (final value in values) {
-      if (!value.isFinite) continue;
-      min = math.min(min, value);
-      max = math.max(max, value);
-    }
-    return min <= max ? (min: min, max: max) : null;
-  }
+  DataRange? get valueRange => finiteRangeOf(_grid.values);
 
   /// The heights the lines of the contours are drawn at, in ascending order:
   /// [levels], or [levelCount] round values strictly between the lowest
@@ -180,7 +171,7 @@ final class SurfaceLayer extends ChartLayer {
           if (level.isFinite) level,
       ]..sort();
     }
-    final range = _rangeOf(values);
+    final range = finiteRangeOf(values);
     if (range == null || range.min == range.max) return const [];
     return [
       for (final tick in LinearScale(range.min, range.max).ticks(levelCount))
@@ -205,7 +196,7 @@ final class SurfaceLayer extends ChartLayer {
       columns > 0 && values.length % columns == 0,
       'values must fill whole rows of columns values',
     );
-    final range = colorRange ?? _rangeOf(values);
+    final range = colorRange ?? finiteRangeOf(values);
     Color colorOf(double value) => switch (range) {
           _ when !value.isFinite => const Color(0x00000000),
           (:final min, :final max) when max > min =>

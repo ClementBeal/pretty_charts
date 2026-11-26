@@ -536,6 +536,9 @@ class RenderChart extends RenderBox {
           ]),
         // Texts describe the data, they are not data.
         TextMark() => Float64List(0),
+        // The corners of its grid.
+        ContourMark(:final x, :final y) =>
+          Float64List.fromList([x.min, y.min, x.max, y.max]),
       };
       for (var i = 0; i < coordinates.length; i += 2) {
         final (first, second) = (coordinates[i], coordinates[i + 1]);

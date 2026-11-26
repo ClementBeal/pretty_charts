@@ -5,6 +5,7 @@ import 'dart:ui' show PointMode;
 import 'package:flutter/painting.dart';
 
 import 'axis_labels.dart';
+import 'contours.dart';
 import 'core.dart';
 
 /// Draws [mark] through [coord].
@@ -23,6 +24,8 @@ void paintMark(Canvas canvas, Mark mark, Coord coord, Rect plotArea) {
       _paintShapes(canvas, mark, coord, plotArea);
     case TextMark():
       _paintTexts(canvas, mark, coord, plotArea);
+    case ContourMark():
+      _paintContours(canvas, mark, coord, plotArea);
   }
 }
 
@@ -66,6 +69,11 @@ ChartHit? hitTestMarks(
           }
         }
       case TextMark():
+        continue;
+      case ContourMark(:final bandColors?):
+        if (region != null) continue;
+        region = _hitContours(mark, bandColors, position, coord, plotArea);
+      case ContourMark():
         continue;
       case ShapesMark(:final shapes):
         if (region != null) continue;
@@ -158,6 +166,23 @@ void paintHighlight(Canvas canvas, ChartHit hit, Coord coord, Rect plotArea) {
         ..drawCircle(center, _highlightRadius, stroke..color = color);
     case TextMark():
       return;
+    // The lines around the region.
+    case final ContourMark contour:
+      final lines = contoursOf(contour).lines;
+      for (final level in [hit.index - 1, hit.index]) {
+        if (level < 0 || level >= lines.length) continue;
+        _paintPath(
+          canvas,
+          PathMark(
+            key: contour.key,
+            points: lines[level],
+            color: Color.lerp(hit.color, _black, 0.4)!,
+            strokeWidth: 2.5,
+          ),
+          coord,
+          plotArea,
+        );
+      }
     case ShapesMark(:final shapes):
       if (hit.index >= shapes.length) return;
       canvas.drawPath(
@@ -337,6 +362,96 @@ void _paintShapes(Canvas canvas, ShapesMark mark, Coord coord, Rect plotArea) {
         ..strokeCap = StrokeCap.round,
     );
   }
+}
+
+/// The regions of [mark], each band in its color, then the lines over them.
+void _paintContours(
+  Canvas canvas,
+  ContourMark mark,
+  Coord coord,
+  Rect plotArea,
+) {
+  final contours = contoursOf(mark);
+  final opacity = mark.opacity.clamp(0.0, 1.0);
+  Color shown(Color color) => color.withValues(alpha: color.a * opacity);
+  if (mark.bandColors case final colors?) {
+    for (final (band, shapes) in contours.bands.indexed) {
+      if (shapes.isEmpty) continue;
+      _paintShapes(
+        canvas,
+        ShapesMark(
+          key: mark.key,
+          shapes: shapes,
+          color: shown(colors[band]),
+          strokeWidths: Float64List(shapes.length),
+        ),
+        coord,
+        plotArea,
+      );
+    }
+  }
+  if (mark.lineColors case final colors? when mark.lineWidth > 0) {
+    for (final (level, line) in contours.lines.indexed) {
+      _paintPath(
+        canvas,
+        PathMark(
+          key: mark.key,
+          points: line,
+          color: shown(colors[level]),
+          strokeWidth: mark.lineWidth,
+        ),
+        coord,
+        plotArea,
+      );
+    }
+  }
+}
+
+/// The region of [mark] at [position], its band as index, in the middle of
+/// the cell under [position]; or null.
+ChartHit? _hitContours(
+  ContourMark mark,
+  List<Color> bandColors,
+  Offset position,
+  Coord coord,
+  Rect plotArea,
+) {
+  final contours = contoursOf(mark);
+  final cellWidth = (mark.x.max - mark.x.min) / (mark.columns - 1);
+  for (final (band, shapes) in contours.bands.indexed) {
+    for (final shape in shapes) {
+      if (!_shapePath(shape, coord, plotArea).contains(position)) continue;
+      // Cells side by side in a region are one rectangle: the cell under
+      // the pointer, rather than the middle of a long row.
+      if (shape.length == 8 && shape[4] - shape[0] > cellWidth * 1.5) {
+        final (left, bottom, top) = (shape[0], shape[1], shape[5]);
+        final cells = ((shape[4] - left) / cellWidth).round();
+        for (var i = 0; i < cells; i++) {
+          final cell = Float64List.fromList([
+            left + i * cellWidth,
+            bottom,
+            left + (i + 1) * cellWidth,
+            bottom,
+            left + (i + 1) * cellWidth,
+            top,
+            left + i * cellWidth,
+            top,
+          ]);
+          if (_shapePath(cell, coord, plotArea).contains(position)) {
+            return ChartHit(
+              mark: mark,
+              index: band,
+              x: left + (i + 0.5) * cellWidth,
+              y: (bottom + top) / 2,
+            );
+          }
+        }
+      }
+      final (x, y) = _centroid(shape);
+      return ChartHit(mark: mark, index: band, x: x, y: y);
+    }
+  }
+  return null;
 }
 
 /// Each text centered on its position, unless it would cover a text already

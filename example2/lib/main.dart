@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'bubble_screen.dart';
+import 'contour_screen.dart';
 import 'dependency_wheel_screen.dart';
 import 'dot_plot_screen.dart';
 import 'growth_screen.dart';
@@ -19,7 +20,7 @@ class Example2App extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'pretty_charts next',
     home: DefaultTabController(
-      length: 9,
+      length: 10,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('pretty_charts next'),
@@ -34,6 +35,7 @@ class Example2App extends StatelessWidget {
               Tab(text: 'Dot plot'),
               Tab(text: 'Treemap'),
               Tab(text: 'Dependency wheel'),
+              Tab(text: 'Contour'),
             ],
           ),
         ),
@@ -50,6 +52,7 @@ class Example2App extends StatelessWidget {
             DotPlotScreen(),
             TreemapScreen(),
             DependencyWheelScreen(),
+            ContourScreen(),
           ],
         ),
       ),

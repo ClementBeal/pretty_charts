@@ -365,11 +365,69 @@ final class TextMark extends Mark {
   double fontSizeAt(int index) => fontSizes?[index] ?? fontSize;
 }
 
+/// A value at each point of a grid, drawn as regions between [levels],
+/// filled with colors, and lines along them: hills and valleys.
+///
+/// The regions and the lines are not stored: they are worked out from the
+/// values when the mark is drawn. A transition between two marks of the same
+/// grid and as many levels moves the values, and the regions and lines
+/// follow, as hills growing; between others, one fades out as the other
+/// fades in. It never morphs into another kind of mark.
+final class ContourMark extends Mark {
+  const ContourMark({
+    required super.key,
+    required this.values,
+    required this.columns,
+    required this.x,
+    required this.y,
+    required this.levels,
+    this.bandColors,
+    this.lineColors,
+    this.lineWidth = 1,
+    this.opacity = 1,
+  });
+
+  /// Row by row, [columns] values each, from the bottom row. NaN where there
+  /// is no value: the cells around it are left empty.
+  final Float64List values;
+
+  final int columns;
+
+  int get rows => columns == 0 ? 0 : values.length ~/ columns;
+
+  /// The range the grid covers along x, from its first column to its last.
+  final DataRange x;
+
+  /// The range the grid covers along y, from its first row to its last.
+  final DataRange y;
+
+  /// Where the regions meet and the lines go, in ascending order.
+  final List<double> levels;
+
+  /// The color of each region, from below the lowest level to above the
+  /// highest: one more than [levels]. Null when they are not filled.
+  final List<Color>? bandColors;
+
+  /// The color of the line of each level, or null for no lines.
+  final List<Color>? lineColors;
+
+  /// In pixels.
+  final double lineWidth;
+
+  /// How much the mark shows, while it fades in or out: not at all at 0,
+  /// fully from 1 on. A transition from 2 to 0 waits for half its time
+  /// before fading out.
+  final double opacity;
+}
+
 /// The color of the item [index] of [mark]: the bar or the shape of that
-/// index when they each have their own, else the color of [mark].
+/// index when they each have their own, the region of that index of a
+/// [ContourMark], else the color of [mark].
 Color colorOfItem(Mark mark, int index) => switch (mark) {
       RectsMark() => mark.colorAt(index),
       ShapesMark() => mark.colorAt(index),
+      ContourMark(:final bandColors?) when index < bandColors.length =>
+        bandColors[index],
       _ => colorOf(mark),
     };
 
@@ -382,6 +440,10 @@ Color colorOf(Mark mark) => switch (mark) {
       ShapesMark(:final color) ||
       TextMark(:final color) =>
         color,
+      ContourMark(:final bandColors, :final lineColors) =>
+        bandColors?.firstOrNull ??
+            lineColors?.firstOrNull ??
+            const Color(0x00000000),
     };
 
 /// A data item under the pointer: a point of a line or of a scatter, a bar,

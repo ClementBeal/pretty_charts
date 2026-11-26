@@ -54,19 +54,25 @@ final class MarksTransition {
     final partners = <Mark, Mark>{
       for (final mark in to)
         if (fromByKey[mark.key] case final partner?
-            when (partner is TextMark) == (mark is TextMark))
+            when (partner is TextMark) == (mark is TextMark) &&
+                (partner is ContourMark) == (mark is ContourMark))
           mark: partner,
     };
     // The same series, under another key: temperatures and rainfalls of a
     // city.
     for (final mark in to) {
-      if (partners.containsKey(mark) || mark is TextMark) continue;
+      if (partners.containsKey(mark) ||
+          mark is TextMark ||
+          mark is ContourMark) {
+        continue;
+      }
       final series = seriesOf[mark.key];
       if (series == null) continue;
       final paired = partners.values.toSet();
       final partner = from.where(
         (old) =>
             old is! TextMark &&
+            old is! ContourMark &&
             !paired.contains(old) &&
             seriesOf[old.key] == series,
       );
@@ -80,17 +86,30 @@ final class MarksTransition {
         if (!paired.contains(mark))
           switch ((mark, _sameColor(mark, to))) {
             (final TextMark text, _) => (text, _shrunk(text)),
+            (final ContourMark contour, _) => (contour, _faded(contour)),
             (_, final into?) => absorbMark(mark, into),
             (_, null) => collapseMark(mark),
           },
       for (final mark in to)
-        switch ((mark, partners[mark])) {
-          (_, final partner?) => _pair(partner, mark),
-          (final TextMark text, null) => (_shrunk(text), text),
-          (_, null) => _reversed(switch (_sameColor(mark, from)) {
-              final source? => absorbMark(mark, source),
-              null => collapseMark(mark),
-            }),
+        ...switch ((mark, partners[mark])) {
+          // Other levels, or another grid: the new one fades in under the
+          // old one during the first half, then the old one fades out over
+          // it, so that the plot never shows through both.
+          (final ContourMark contour, final ContourMark partner)
+              when !canLerpMarks(partner, contour) =>
+            [
+              (_faded(contour), _faded(contour, opacity: 2)),
+              (_faded(partner, opacity: 2), _faded(partner)),
+            ],
+          (_, final partner?) => [_pair(partner, mark)],
+          (final TextMark text, null) => [(_shrunk(text), text)],
+          (final ContourMark contour, null) => [(_faded(contour), contour)],
+          (_, null) => [
+              _reversed(switch (_sameColor(mark, from)) {
+                final source? => absorbMark(mark, source),
+                null => collapseMark(mark),
+              }),
+            ],
         },
     ];
   }
@@ -120,7 +139,7 @@ final class MarksTransition {
   static Mark? _sameColor(Mark mark, List<Mark> marks) {
     marks = [
       for (final other in marks)
-        if (other is! TextMark) other,
+        if (other is! TextMark && other is! ContourMark) other,
     ];
     final color = colorOf(mark);
     double distance(Mark other) {
@@ -145,6 +164,21 @@ final class MarksTransition {
 
   /// Out of √3, between black and white.
   static const _sameColorDistance = 0.1;
+
+  /// [mark] faded out to nothing, or shown as much as [opacity].
+  static ContourMark _faded(ContourMark mark, {double opacity = 0}) =>
+      ContourMark(
+        key: mark.key,
+        values: mark.values,
+        columns: mark.columns,
+        x: mark.x,
+        y: mark.y,
+        levels: mark.levels,
+        bandColors: mark.bandColors,
+        lineColors: mark.lineColors,
+        lineWidth: mark.lineWidth,
+        opacity: opacity,
+      );
 
   /// [mark] with its texts shrunk to nothing, where they are.
   static TextMark _shrunk(TextMark mark) => _copyText(
@@ -388,6 +422,13 @@ bool canLerpMarks(Mark from, Mark to) => switch ((from, to)) {
       (final TextMark start, final TextMark end) =>
         start.positions.length == end.positions.length &&
             start.texts.length == end.texts.length,
+      // The same grid, as many levels, the same ways of drawing them.
+      (final ContourMark start, final ContourMark end) =>
+        start.columns == end.columns &&
+            start.values.length == end.values.length &&
+            start.levels.length == end.levels.length &&
+            (start.bandColors == null) == (end.bandColors == null) &&
+            (start.lineColors == null) == (end.lineColors == null),
       _ => false,
     };
 
@@ -450,6 +491,27 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         },
         outward: end.outward,
       ),
+    (final ContourMark start, final ContourMark end) => ContourMark(
+        key: end.key,
+        // The same grid when it does not move, so that its contours are not
+        // worked out again: a fade.
+        values: identical(start.values, end.values)
+            ? end.values
+            : _lerpCoordinates(start.values, end.values, progress),
+        columns: end.columns,
+        x: start.x == end.x ? end.x : _lerpRange(start.x, end.x, progress),
+        y: start.y == end.y ? end.y : _lerpRange(start.y, end.y, progress),
+        levels: listEquals(start.levels, end.levels)
+            ? end.levels
+            : [
+                for (var i = 0; i < end.levels.length; i++)
+                  lerpDouble(start.levels[i], end.levels[i], progress)!,
+              ],
+        bandColors: _lerpColorList(start.bandColors, end.bandColors, progress),
+        lineColors: _lerpColorList(start.lineColors, end.lineColors, progress),
+        lineWidth: lerpDouble(start.lineWidth, end.lineWidth, progress)!,
+        opacity: lerpDouble(start.opacity, end.opacity, progress)!,
+      ),
     (final ShapesMark start, final ShapesMark end) => ShapesMark(
         key: end.key,
         shapes: [
@@ -488,6 +550,25 @@ List<Color>? _lerpColors(
             for (var i = 0; i < count; i++)
               Color.lerp(startColorAt(i), endColorAt(i), progress)!,
           ];
+
+DataRange _lerpRange(DataRange start, DataRange end, double progress) => (
+      min: lerpDouble(start.min, end.min, progress)!,
+      max: lerpDouble(start.max, end.max, progress)!,
+    );
+
+/// Each color of [start] moving to the one of [end], or null when neither
+/// has colors.
+List<Color>? _lerpColorList(
+  List<Color>? start,
+  List<Color>? end,
+  double progress,
+) {
+  if (start == null || end == null) return end ?? start;
+  return [
+    for (var i = 0; i < end.length; i++)
+      Color.lerp(start[i], end[i], progress)!,
+  ];
+}
 
 /// The pull of each rectangle of [mark].
 Float64List _pullsOf(RectsMark mark) =>

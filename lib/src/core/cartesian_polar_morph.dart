@@ -130,6 +130,9 @@ final class CartesianPolarMorph implements CoordMorph {
       );
 
   @override
+  Path? clip(Rect plotArea) => null;
+
+  @override
   bool get preservesStraightLines => false;
 
   /// Keeps rolling from where it is, so that an interrupted transition goes
@@ -162,9 +165,9 @@ final class CartesianPolarMorph implements CoordMorph {
           : polar.zoomed(focalPoint, factor, plotArea);
 
   @override
-  Coord panned(Offset delta, Rect plotArea) => progress < 0.5
-      ? cartesian.panned(delta, plotArea)
-      : polar.panned(delta, plotArea);
+  Coord panned(Offset from, Offset to, Rect plotArea) => progress < 0.5
+      ? cartesian.panned(from, to, plotArea)
+      : polar.panned(from, to, plotArea);
 
   @override
   CartesianPolarMorph fitToData(DataRange? firstAxis, DataRange? secondAxis) =>

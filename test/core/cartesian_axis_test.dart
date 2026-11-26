@@ -98,7 +98,11 @@ void main() {
     const plotArea = Rect.fromLTWH(0, 0, 100, 300);
     final canvas = TestRecordingCanvas();
 
-    const CartesianAxis.left(title: 'Cells').paint(canvas, switching, plotArea);
+    const axis = CartesianAxis.left(title: 'Cells');
+    axis
+      ..paint(canvas, switching, plotArea)
+      // The axis line, over the marks.
+      ..paintOver(canvas, switching, plotArea);
 
     // Not faded: one axis, not two half-visible ones.
     expect(

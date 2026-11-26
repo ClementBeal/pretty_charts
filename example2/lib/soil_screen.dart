@@ -11,7 +11,9 @@ import 'package:pretty_charts/pretty_charts_next.dart';
 /// - "Right triangle" / "Ternary": the same chart in a Cartesian, silt along
 ///   x and clay along y, sand being what remains: the triangle slides into a
 ///   right triangle and back;
-/// - hover or tap a region for its class, a point for its sample.
+/// - hover or tap a region for its class, a point for its sample;
+/// - scroll or pinch to zoom into a smaller triangle, drag to move it,
+///   double-tap to go back.
 class SoilScreen extends StatefulWidget {
   const SoilScreen({super.key});
 
@@ -281,6 +283,7 @@ class _SoilScreenState extends State<SoilScreen> {
               transition: const ChartTransition(
                 duration: Duration(milliseconds: 1000),
               ),
+              interactive: true,
               tooltipBuilder: _tooltip,
               layers: layers,
             ),

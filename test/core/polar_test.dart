@@ -34,6 +34,41 @@ void main() {
     );
   });
 
+  test('zooms along the radius, the ring under the pointer staying', () {
+    // At radius 5 of 10, 25 pixels from the center.
+    const focalPoint = Offset(125, 50);
+
+    final zoomed = polar.zoomed(focalPoint, 2, plotArea);
+
+    expect(zoomed.radius, const LinearScale(2.5, 7.5));
+    expect(zoomed.project(1, 5, plotArea), offsetMoreOrLessEquals(focalPoint));
+    expect(zoomed.angle, polar.angle);
+  });
+
+  test('a drag turns the chart and moves the rings, the point following', () {
+    // A quarter turn, from the right of the center to below it, and
+    // further away from it.
+    final from = polar.project(1, 4, plotArea);
+    final to = polar.project(2, 6, plotArea);
+
+    final panned = polar.panned(from, to, plotArea);
+
+    expect(panned.project(1, 4, plotArea), offsetMoreOrLessEquals(to));
+    expect(panned.startAngle, moreOrLessEquals(polar.startAngle + pi / 2));
+  });
+
+  test('turns the shorter way across the left of the circle', () {
+    // From just above the left to just below it: a small turn backwards,
+    // not almost a whole turn.
+    final panned = polar.panned(
+      const Offset(50, 49),
+      const Offset(50, 51),
+      plotArea,
+    );
+
+    expect((panned.startAngle - polar.startAngle).abs(), lessThan(0.1));
+  });
+
   test('fits its automatic scales to the data', () {
     final fitted = Polar(
       angle: const LinearScale(0, 4),
@@ -159,7 +194,11 @@ void main() {
       final morph = CartesianPolarMorph(cartesian, polar, 0.5);
       final canvas = TestRecordingCanvas();
 
-      const CartesianAxis.bottom(tickCount: 4).paint(canvas, morph, plotArea);
+      const axis = CartesianAxis.bottom(tickCount: 4);
+      axis
+        ..paint(canvas, morph, plotArea)
+        // The axis line, over the marks.
+        ..paintOver(canvas, morph, plotArea);
 
       // Each tick starts where the morph puts its value on the x axis. On
       // the shrinking arc, the labels that no longer fit are left out, with

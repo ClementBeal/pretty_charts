@@ -99,12 +99,19 @@ abstract interface class Coord {
   /// pixel of [plotArea] that stays in place.
   Coord zoomed(Offset focalPoint, double factor, Rect plotArea);
 
-  /// This coord moved so that the content follows a drag of [delta] pixels.
-  Coord panned(Offset delta, Rect plotArea);
+  /// This coord moved so that the content follows a drag from the pixel
+  /// [from] to the pixel [to]: what was under [from] is now under [to]. In a
+  /// Cartesian only the difference counts; in a Polar, where the drag goes
+  /// around the center turns the chart.
+  Coord panned(Offset from, Offset to, Rect plotArea);
 
   /// This coord with its scales fitted to the data: [firstAxis] and
   /// [secondAxis] are the ranges of the data along its axes.
   Coord fitToData(DataRange? firstAxis, DataRange? secondAxis);
+
+  /// Where the marks are drawn within [plotArea], or null for all of it:
+  /// a zoomed in ternary shows the data inside its triangle only.
+  Path? clip(Rect plotArea);
 
   /// Whether a straight segment between two data points stays straight on
   /// screen. When false, the chart cuts segments into small pieces so that

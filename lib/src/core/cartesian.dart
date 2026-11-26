@@ -41,15 +41,21 @@ final class Cartesian implements Coord {
       );
 
   @override
-  Cartesian panned(Offset delta, Rect plotArea) => Cartesian(
-        x: x.panned(delta.dx / plotArea.width),
-        // Dragging down moves the content down, towards smaller y values.
-        y: y.panned(-delta.dy / plotArea.height),
-      );
+  Cartesian panned(Offset from, Offset to, Rect plotArea) {
+    final delta = to - from;
+    return Cartesian(
+      x: x.panned(delta.dx / plotArea.width),
+      // Dragging down moves the content down, towards smaller y values.
+      y: y.panned(-delta.dy / plotArea.height),
+    );
+  }
 
   @override
   Cartesian fitToData(DataRange? xRange, DataRange? yRange) =>
       Cartesian(x: x.fitToData(xRange), y: y.fitToData(yRange));
+
+  @override
+  Path? clip(Rect plotArea) => null;
 
   @override
   bool get preservesStraightLines => true;

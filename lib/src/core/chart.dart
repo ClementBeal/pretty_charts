@@ -204,7 +204,7 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     final plotArea = chart.plotArea;
     _controller.jumpTo(
       chart.coordOnScreen
-          .panned(delta, plotArea)
+          .panned(focalPoint - delta, focalPoint, plotArea)
           .zoomed(focalPoint, factor, plotArea),
     );
   }
@@ -453,6 +453,11 @@ class RenderChart extends RenderBox {
   /// The data item at [position], a pixel of the chart, or null.
   ChartHit? hitAt(Offset position) {
     if (!_plotArea.contains(position)) return null;
+    // The marks left out of the clip cannot be pointed at.
+    if (coordOnScreen.clip(_plotArea) case final clip?
+        when !clip.contains(position)) {
+      return null;
+    }
     final hit = hitTestMarks(
       _targetMarks,
       position,
@@ -680,6 +685,7 @@ class RenderChart extends RenderBox {
 
     canvas.save();
     canvas.clipRect(plotArea);
+    if (coord.clip(plotArea) case final clip?) canvas.clipPath(clip);
     for (final mark in _marksOnScreen) {
       paintMark(canvas, mark, coord, plotArea);
     }

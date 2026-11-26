@@ -56,6 +56,9 @@ final class Polar implements Coord {
   double maxRadius(Rect plotArea) => plotArea.shortestSide / 2;
 
   @override
+  Path? clip(Rect plotArea) => null;
+
+  @override
   bool get preservesStraightLines => false;
 
   @override
@@ -74,13 +77,41 @@ final class Polar implements Coord {
     );
   }
 
-  /// Not supported yet: the chart stays as it is.
+  /// Zooms along the radius around the circle through [focalPoint], which
+  /// stays in place: the plot keeps its full turn, and the rings near the
+  /// pointer spread out.
   @override
-  Polar zoomed(Offset focalPoint, double factor, Rect plotArea) => this;
+  Polar zoomed(Offset focalPoint, double factor, Rect plotArea) => Polar(
+        angle: angle,
+        radius: radius.zoomed(
+          (focalPoint - plotArea.center).distance / maxRadius(plotArea),
+          factor,
+        ),
+        startAngle: startAngle,
+      );
 
-  /// Not supported yet: the chart stays as it is.
+  /// Turns the chart by the angle the drag goes around the center, and moves
+  /// the rings by how much it goes away from it or towards it.
   @override
-  Polar panned(Offset delta, Rect plotArea) => this;
+  Polar panned(Offset from, Offset to, Rect plotArea) {
+    final center = plotArea.center;
+    final (before, after) = (from - center, to - center);
+    // A drag through the center turns by no angle at all.
+    final turn = before.distance == 0 || after.distance == 0
+        ? 0.0
+        : _between(after.direction - before.direction);
+    return Polar(
+      angle: angle,
+      radius: radius.panned(
+        (after.distance - before.distance) / maxRadius(plotArea),
+      ),
+      startAngle: startAngle + turn,
+    );
+  }
+
+  /// [angle] in radians, between -π and π: the shorter way round.
+  static double _between(double angle) =>
+      (angle + math.pi) % (2 * math.pi) - math.pi;
 
   @override
   Polar fitToData(DataRange? angleRange, DataRange? radiusRange) => Polar(

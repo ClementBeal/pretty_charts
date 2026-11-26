@@ -51,6 +51,87 @@ void main() {
     expect(ternary.fitToData((min: 10, max: 20), (min: 0, max: 5)), ternary);
   });
 
+  test('finds the data point at a pixel', () {
+    final pixel = ternary.project(30, 50, plotArea);
+
+    final (right, top) = ternary.unproject(pixel, plotArea);
+
+    expect(right, moreOrLessEquals(30));
+    expect(top, moreOrLessEquals(50));
+  });
+
+  group('zoomed', () {
+    test('shows a smaller triangle, the point under the pointer staying', () {
+      final focalPoint = ternary.project(30, 50, plotArea);
+
+      final zoomed = ternary.zoomed(focalPoint, 2, plotArea);
+
+      expect(zoomed.span, moreOrLessEquals(50));
+      // Each minimum half way to the share of its part at the pointer.
+      expect(zoomed.minRight, moreOrLessEquals(15));
+      expect(zoomed.minTop, moreOrLessEquals(25));
+      expect(zoomed.minLeft, moreOrLessEquals(10));
+      expect(
+          zoomed.project(30, 50, plotArea), offsetMoreOrLessEquals(focalPoint));
+    });
+
+    test('never shows more than the whole triangle', () {
+      final zoomed = ternary.zoomed(const Offset(100, 50), 4, plotArea);
+
+      expect(zoomed.zoomed(const Offset(80, 70), 0.1, plotArea), ternary);
+    });
+  });
+
+  test('zoomed in, leaves out the data beyond its triangle', () {
+    expect(ternary.clip(plotArea), isNull);
+
+    const zoomedIn = Ternary(total: 100, minRight: 20, minTop: 20, minLeft: 20);
+    final clip = zoomedIn.clip(plotArea)!;
+
+    expect(clip.contains(zoomedIn.project(30, 40, plotArea)), isTrue);
+    // No silt: outside of the triangle that starts at 20 % of it.
+    expect(clip.contains(zoomedIn.project(0, 50, plotArea)), isFalse);
+  });
+
+  group('panned', () {
+    const zoomedIn = Ternary(total: 100, minRight: 20, minTop: 20, minLeft: 20);
+
+    test('moves the content with the drag', () {
+      final from = zoomedIn.project(40, 30, plotArea);
+      const drag = Offset(5, -3);
+
+      final panned = zoomedIn.panned(from, from + drag, plotArea);
+
+      expect(
+        panned.project(40, 30, plotArea),
+        offsetMoreOrLessEquals(from + drag),
+      );
+      expect(panned.span, moreOrLessEquals(zoomedIn.span));
+    });
+
+    test('stops at the sides of the whole triangle', () {
+      // Far down: the content goes down, the view up, as far as the top
+      // corner.
+      final panned = zoomedIn.panned(
+        const Offset(100, 50),
+        const Offset(100, 500),
+        plotArea,
+      );
+
+      for (final minimum in [panned.minRight, panned.minTop, panned.minLeft]) {
+        expect(minimum, greaterThanOrEqualTo(0));
+      }
+      expect(panned.span, moreOrLessEquals(zoomedIn.span));
+    });
+
+    test('the whole triangle stays as it is', () {
+      expect(
+        ternary.panned(const Offset(100, 50), const Offset(130, 20), plotArea),
+        ternary,
+      );
+    });
+  });
+
   test('blends into another kind of coord', () {
     const cartesian = Cartesian(
       x: LinearScale(0, 100),

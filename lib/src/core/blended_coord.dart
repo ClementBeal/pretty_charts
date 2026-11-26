@@ -36,6 +36,9 @@ final class BlendedCoord implements CoordMorph {
 
   /// Segments follow the coords only if both keep them straight.
   @override
+  Path? clip(Rect plotArea) => null;
+
+  @override
   bool get preservesStraightLines =>
       from.preservesStraightLines && to.preservesStraightLines;
 
@@ -63,7 +66,8 @@ final class BlendedCoord implements CoordMorph {
       to.zoomed(focalPoint, factor, plotArea);
 
   @override
-  Coord panned(Offset delta, Rect plotArea) => to.panned(delta, plotArea);
+  Coord panned(Offset from, Offset to, Rect plotArea) =>
+      this.to.panned(from, to, plotArea);
 
   @override
   BlendedCoord fitToData(DataRange? firstAxis, DataRange? secondAxis) =>

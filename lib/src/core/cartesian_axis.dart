@@ -106,51 +106,55 @@ final class CartesianAxis extends ChartAxis {
   }
 
   @override
-  void paint(Canvas canvas, Coord coord, Rect plotArea) {
+  void paint(Canvas canvas, Coord coord, Rect plotArea) => _paintFading(
+        canvas,
+        coord,
+        plotArea,
+        (byWeight, place) => _paint(canvas, byWeight, place, plotArea),
+      );
+
+  /// The axis line goes over the marks: bars standing on it would cover
+  /// half of it.
+  @override
+  void paintOver(Canvas canvas, Coord coord, Rect plotArea) => _paintFading(
+        canvas,
+        coord,
+        plotArea,
+        // Between two scales, the ends of either may be beyond the plot: the
+        // axis line stops at its edges.
+        (_, place) => canvas
+          ..save()
+          ..clipRect(plotArea.inflate(_onEdge))
+          ..drawPath(place.line, _linePaint)
+          ..restore(),
+      );
+
+  /// Calls [paint] with the Cartesians [coord] shows, the one most shown
+  /// first, and where the axis lies through [coord], faded out as the chart
+  /// morphs into another kind of coord.
+  ///
+  /// The axis bends with the marks: rolling into a Polar, the x axis curls
+  /// into a circle and its grid lines become spokes. Between two Cartesians
+  /// whose scales cannot be interpolated (linear and logarithmic), it stays
+  /// one axis on the edge of the plot.
+  void _paintFading(
+    Canvas canvas,
+    Coord coord,
+    Rect plotArea,
+    void Function(
+      List<({Cartesian cartesian, double weight})> byWeight,
+      _Place place,
+    ) paint,
+  ) {
     final shown = findCoords<Cartesian>(coord);
-    // Fading out as the chart morphs into another kind of coord.
     final visibility = shown.fold(0.0, (sum, shown) => sum + shown.opacity);
     if (visibility == 0) return;
     final fading = visibility < 1;
-    if (fading) {
-      canvas.saveLayer(
-        null,
-        Paint()..color = Color.fromRGBO(0, 0, 0, visibility),
-      );
-    }
-    _paint(
-      canvas,
-      [
-        for (final (coord: cartesian, :opacity) in shown)
-          (cartesian: cartesian, weight: opacity / visibility),
-      ],
-      coord,
-      plotArea,
-      betweenScales: !fading && shown.length > 1,
-    );
-    if (fading) canvas.restore();
-  }
-
-  /// Draws the axis through [coord], the coord on screen: the one Cartesian
-  /// [shown] when the chart is still, a morph otherwise. The axis then bends
-  /// with the marks and its ticks move with the data: rolling into a Polar,
-  /// the x axis curls into a circle and its grid lines become spokes.
-  ///
-  /// Between two Cartesians whose scales cannot be interpolated (linear and
-  /// logarithmic), it stays one axis on the edge of the plot
-  /// ([betweenScales]): the ticks of both scales move with the data, and
-  /// their labels share the room, those of the scale with the most [weight]
-  /// first. As the new scale takes over, its labels take the place of the old
-  /// ones.
-  void _paint(
-    Canvas canvas,
-    List<({Cartesian cartesian, double weight})> shown,
-    Coord coord,
-    Rect plotArea, {
-    required bool betweenScales,
-  }) {
-    final byWeight = [...shown]..sort((a, b) => b.weight.compareTo(a.weight));
-    final place = betweenScales
+    final byWeight = [
+      for (final (coord: cartesian, :opacity) in shown)
+        (cartesian: cartesian, weight: opacity / visibility),
+    ]..sort((a, b) => b.weight.compareTo(a.weight));
+    final place = !fading && shown.length > 1
         ? _placeBetweenScales(byWeight, plotArea)
         : _placeThrough(
             [for (final (:cartesian, weight: _) in byWeight) cartesian],
@@ -158,11 +162,34 @@ final class CartesianAxis extends ChartAxis {
             plotArea,
           );
     if (place == null) return;
+
+    if (fading) {
+      canvas.saveLayer(
+        null,
+        Paint()..color = Color.fromRGBO(0, 0, 0, visibility),
+      );
+    }
+    paint(byWeight, place);
+    if (fading) canvas.restore();
+  }
+
+  static final _linePaint = Paint()
+    ..color = axisColor
+    ..strokeWidth = 1
+    ..style = PaintingStyle.stroke;
+
+  /// Draws the ticks, labels, title and grid of the axis at [place]: the
+  /// ticks of every Cartesian [byWeight] move with the data, and their
+  /// labels share the room, those of the Cartesian with the most weight
+  /// first. As a new scale takes over, its labels take the place of the old
+  /// ones.
+  void _paint(
+    Canvas canvas,
+    List<({Cartesian cartesian, double weight})> byWeight,
+    _Place place,
+    Rect plotArea,
+  ) {
     final labelCanvas = LabelCanvas(canvas);
-    final linePaint = Paint()
-      ..color = axisColor
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke;
 
     // Away from the plot, across the axis: down for the bottom axis.
     Offset outwardAt(double alongValue, [Cartesian? owner]) =>
@@ -246,18 +273,11 @@ final class CartesianAxis extends ChartAxis {
           outward,
         );
         if (painted) {
-          canvas.drawLine(anchor, anchor + outward * _tickLength, linePaint);
+          canvas.drawLine(anchor, anchor + outward * _tickLength, _linePaint);
         }
       }
       disposeLabels(labels);
     }
-    // Between two scales, the ends of either may be beyond the plot: the
-    // axis line stops at its edges.
-    canvas
-      ..save()
-      ..clipRect(plotArea.inflate(_onEdge))
-      ..drawPath(place.line, linePaint)
-      ..restore();
   }
 
   /// Where the axis lies through [coord]: on the edge of the first of

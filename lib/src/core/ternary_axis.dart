@@ -68,7 +68,9 @@ final class TernaryAxis extends ChartAxis {
   EdgeInsets measure(Coord coord) {
     var margins = EdgeInsets.zero;
     for (final (coord: ternary, opacity: _) in findCoords<Ternary>(coord)) {
-      final labels = _layoutTickLabels(ternary);
+      final labels = [
+        for (final part in _parts(ternary)) ..._layoutLabels(part),
+      ];
       var (widest, tallest) = (0.0, 0.0);
       for (final label in labels) {
         widest = math.max(widest, label.width);
@@ -117,13 +119,13 @@ final class TernaryAxis extends ChartAxis {
         canvas,
         coord,
         (ternary) {
-          final total = ternary.total;
           Path line((double, double) from, (double, double) to) =>
               projectLine(coord, plotArea, from, to);
+          final (:top, :left, :right) = _corners(ternary);
           canvas.drawPath(
-            line((0, total), (0, 0))
-              ..addPath(line((0, 0), (total, 0)), Offset.zero)
-              ..addPath(line((total, 0), (0, total)), Offset.zero),
+            line(top, left)
+              ..addPath(line(left, right), Offset.zero)
+              ..addPath(line(right, top), Offset.zero),
             Paint()
               ..color = axisColor
               ..strokeWidth = 1
@@ -156,97 +158,136 @@ final class TernaryAxis extends ChartAxis {
   /// Draws the axis of [ternary] through [coord], the coord on screen:
   /// [ternary] itself when the chart is still, a morph otherwise.
   void _paint(Canvas canvas, Ternary ternary, Coord coord, Rect plotArea) {
-    final total = ternary.total;
-    Path line((double, double) from, (double, double) to) =>
-        projectLine(coord, plotArea, from, to);
-    Offset? outward((double, double) inside, (double, double) edge) =>
-        directionBetween(
-          coord.project(inside.$1, inside.$2, plotArea),
-          coord.project(edge.$1, edge.$2, plotArea),
-        );
-
-    final ticks = _ticks(ternary);
+    final parts = _parts(ternary);
     if (grid) {
       final gridPaint = Paint()
         ..color = gridColor
         ..strokeWidth = 1
         ..style = PaintingStyle.stroke;
-      for (final tick in ticks) {
-        canvas
-          // The same share of the top corner, then of the left one, then of
-          // the right one.
-          ..drawPath(line((0, tick), (total - tick, tick)), gridPaint)
-          ..drawPath(line((0, total - tick), (total - tick, 0)), gridPaint)
-          ..drawPath(line((tick, 0), (tick, total - tick)), gridPaint);
+      for (final part in parts) {
+        for (final tick in part.ticks) {
+          final (from, to) = part.gridLine(tick);
+          canvas.drawPath(projectLine(coord, plotArea, from, to), gridPaint);
+        }
       }
     }
+
     final labelCanvas = LabelCanvas(canvas);
-    void paintBeside(
-      TextPainter label,
-      (double, double) inside,
-      (double, double) edge,
-    ) {
+    void paintBeside(TextPainter label, _Beside beside) {
+      final (:edge, :inside) = beside;
       final anchor = coord.project(edge.$1, edge.$2, plotArea);
-      final direction = outward(inside, edge);
+      final direction = directionBetween(
+        coord.project(inside.$1, inside.$2, plotArea),
+        anchor,
+      );
       if (!anchor.isFinite || direction == null) return;
       labelCanvas.paintBeside(label, anchor + direction * _gap, direction);
     }
 
     // The titles first: they are worth more than a tick label.
     final (top, left, right) = _layoutTitles();
-    final nudge = total * _nudge;
+    final corners = _corners(ternary);
+    final middle = (
+      ternary.minRight + ternary.span / 3,
+      ternary.minTop + ternary.span / 3,
+    );
     for (final (title, corner) in [
-      (top, (0.0, total)),
-      (left, (0.0, 0.0)),
-      (right, (total, 0.0)),
+      (top, corners.top),
+      (left, corners.left),
+      (right, corners.right),
     ]) {
       if (title == null) continue;
       // A step from the corner towards the middle of the triangle.
       final inside = (
-        corner.$1 + (total / 3 - corner.$1) * _nudge,
-        corner.$2 + (total / 3 - corner.$2) * _nudge,
+        corner.$1 + (middle.$1 - corner.$1) * _nudge,
+        corner.$2 + (middle.$2 - corner.$2) * _nudge,
       );
-      paintBeside(title, inside, corner);
+      paintBeside(title, (edge: corner, inside: inside));
       title.dispose();
     }
 
-    // Each side faces a corner: a step inside is a step towards it, taken
-    // from the two other parts.
-    final labels = _layoutTickLabels(ternary);
-    for (final (i, tick) in ticks.indexed) {
-      // The share of the top corner along the left side.
-      paintBeside(labels[i], (nudge, tick - nudge / 2), (0, tick));
-      // The share of the left corner along the bottom side.
-      paintBeside(
-        labels[i],
-        (total - tick - nudge / 2, nudge),
-        (total - tick, 0),
-      );
-      // The share of the right corner along the right side.
-      paintBeside(
-        labels[i],
-        (tick - nudge / 2, total - tick - nudge / 2),
-        (tick, total - tick),
-      );
+    for (final part in parts) {
+      final labels = _layoutLabels(part);
+      for (final (i, tick) in part.ticks.indexed) {
+        paintBeside(labels[i], part.label(tick));
+      }
+      disposeLabels(labels);
     }
-    disposeLabels(labels);
   }
 
-  /// Without 0 and the total, which are at the corners: their titles say it.
-  List<double> _ticks(Ternary ternary) {
-    final total = ternary.total;
-    final tolerance = total * _roundingTolerance;
+  /// The corners of the triangle [ternary] shows, as data points.
+  static ({(double, double) top, (double, double) left, (double, double) right})
+      _corners(Ternary ternary) {
+    final Ternary(:total, :minRight, :minTop, :minLeft) = ternary;
+    return (
+      top: (minRight, total - minRight - minLeft),
+      left: (minRight, minTop),
+      right: (total - minTop - minLeft, minTop),
+    );
+  }
+
+  /// The three parts of [ternary], in the order of the sides their labels
+  /// are on: the top part on the left side, the left part along the bottom,
+  /// the right part on the right side.
+  ///
+  /// Each grid line joins two sides, the share of its part staying the
+  /// same. Each side faces a corner: a step inside is a step towards it,
+  /// taken from the two other parts.
+  List<_Part> _parts(Ternary ternary) {
+    final Ternary(:total, :minRight, :minTop, :minLeft, :span) = ternary;
+    final nudge = span * _nudge;
+    _Part part(
+      double min,
+      ((double, double), (double, double)) Function(double share) gridLine,
+      _Beside Function(double share) label,
+    ) {
+      final scale = LinearScale(min, min + span);
+      // Without the ends, which are at the corners: their titles say it.
+      final tolerance = span * _roundingTolerance;
+      return (
+        scale: scale,
+        ticks: [
+          for (final tick in scale.ticks(tickCount))
+            if (tick > min + tolerance && tick < min + span - tolerance) tick,
+        ],
+        gridLine: gridLine,
+        label: label,
+      );
+    }
+
     return [
-      for (final tick in LinearScale(0, total).ticks(tickCount))
-        if (tick > tolerance && tick < total - tolerance) tick,
+      part(
+        minTop,
+        (top) => ((minRight, top), (total - top - minLeft, top)),
+        (top) => (
+          edge: (minRight, top),
+          inside: (minRight + nudge, top - nudge / 2)
+        ),
+      ),
+      part(
+        minLeft,
+        (left) => (
+          (minRight, total - left - minRight),
+          (total - left - minTop, minTop),
+        ),
+        (left) => (
+          edge: (total - left - minTop, minTop),
+          inside: (total - left - minTop - nudge / 2, minTop + nudge),
+        ),
+      ),
+      part(
+        minRight,
+        (right) => ((right, minTop), (right, total - right - minLeft)),
+        (right) => (
+          edge: (right, total - right - minLeft),
+          inside: (right - nudge / 2, total - right - minLeft - nudge / 2),
+        ),
+      ),
     ];
   }
 
-  List<TextPainter> _layoutTickLabels(Ternary ternary) => layoutLabels(
-        _ticks(ternary),
-        LinearScale(0, ternary.total),
-        formatLabel,
-      );
+  List<TextPainter> _layoutLabels(_Part part) =>
+      layoutLabels(part.ticks, part.scale, formatLabel);
 
   (TextPainter?, TextPainter?, TextPainter?) _layoutTitles() {
     TextPainter? layout(String? title) =>
@@ -257,3 +298,17 @@ final class TernaryAxis extends ChartAxis {
   /// Far below a pixel, far above the rounding errors of a double.
   static const _roundingTolerance = 1e-9;
 }
+
+/// Where a label goes: beyond [edge], a point of a side, away from [inside],
+/// a point a step inside the triangle.
+typedef _Beside = ({(double, double) edge, (double, double) inside});
+
+/// One part of a ternary: the [scale] of its share from the side facing its
+/// corner to the corner, its [ticks], the ends of the [gridLine] at a share,
+/// and where its [label] goes.
+typedef _Part = ({
+  LinearScale scale,
+  List<double> ticks,
+  ((double, double), (double, double)) Function(double share) gridLine,
+  _Beside Function(double share) label,
+});

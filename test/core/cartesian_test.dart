@@ -41,7 +41,8 @@ void main() {
 
   test('panned moves every data point by the drag', () {
     const drag = Offset(10, -30);
-    final panned = coord.panned(drag, plotArea);
+    const from = Offset(100, 100);
+    final panned = coord.panned(from, from + drag, plotArea);
 
     expect(
       panned.project(1995, 75, plotArea),

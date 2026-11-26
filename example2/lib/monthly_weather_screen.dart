@@ -13,7 +13,9 @@ import 'package:pretty_charts/pretty_charts_next.dart';
 /// - "Temperatures" / "Rainfall": each line breaks into pieces that swell
 ///   into the bars of its city, and the measures slide into the bars;
 /// - "New data": the measures move;
-/// - hover or tap a point or a bar for its value.
+/// - hover or tap a point or a bar for its value;
+/// - in polar, drag to turn the year around, scroll or pinch to zoom along
+///   the radius, double-tap to go back.
 class MonthlyWeatherScreen extends StatefulWidget {
   const MonthlyWeatherScreen({super.key});
 
@@ -239,6 +241,7 @@ class _MonthlyWeatherScreenState extends State<MonthlyWeatherScreen> {
               transition: const ChartTransition(
                 duration: Duration(milliseconds: 1000),
               ),
+              interactive: true,
               tooltipBuilder: _tooltip,
               layers: layers,
             ),

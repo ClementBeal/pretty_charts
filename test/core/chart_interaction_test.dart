@@ -79,6 +79,32 @@ void main() {
     expect(after[1] - before[1], closeTo(-10, 0.01));
   });
 
+  testWidgets('follows the finger when the app rebuilds it on each move', (
+    tester,
+  ) async {
+    final controller = ChartController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => chart(controller: controller),
+      ),
+    );
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(Chart)),
+    );
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    final before = paintedPoints(tester);
+
+    await gesture.moveBy(const Offset(20, 0));
+    await tester.pump();
+    expect(paintedPoints(tester)[0] - before[0], closeTo(20, 1e-3));
+    await gesture.up();
+    // Let the double-tap detector give up waiting for a second tap.
+    await tester.pumpAndSettle(const Duration(milliseconds: 100));
+  });
+
   testWidgets('scrolling zooms around the mouse', (tester) async {
     await tester.pumpWidget(chart());
     // The point (5, 5) is at the center of the chart.
@@ -146,5 +172,69 @@ void main() {
     await tester.pump();
 
     expect(paintedPoints(tester), before);
+  });
+
+  testWidgets(
+      'not zoomable, leaves the wheel and the trackpad to the page, and still '
+      'pans', (tester) async {
+    final controller = ChartController();
+    final scroll = ScrollController();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListView(
+          controller: scroll,
+          children: [
+            SizedBox(
+              height: 100,
+              child: Chart(
+                coord: const Cartesian(
+                  x: LinearScale(0, 10),
+                  y: LinearScale(0, 10),
+                ),
+                layers: const [],
+                controller: controller,
+                interactive: true,
+                zoomable: false,
+              ),
+            ),
+            const SizedBox(height: 2000),
+          ],
+        ),
+      ),
+    );
+    final center = tester.getCenter(find.byType(Chart));
+
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await tester.sendEventToBinding(mouse.hover(center));
+    await tester.sendEventToBinding(mouse.scroll(const Offset(0, 20)));
+    await tester.pump();
+    expect(scroll.offset, 20);
+
+    final trackpad = await tester.createGesture(
+      kind: PointerDeviceKind.trackpad,
+    );
+    await trackpad.panZoomStart(center);
+    await trackpad.panZoomUpdate(center, pan: const Offset(0, -30));
+    await trackpad.panZoomUpdate(center, pan: const Offset(0, -40));
+    await trackpad.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(scroll.offset, greaterThan(20));
+    await trackpad.panZoomStart(center);
+    await trackpad.panZoomUpdate(center, pan: const Offset(60, 0));
+    await trackpad.panZoomUpdate(center, pan: const Offset(90, 0));
+    await trackpad.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(controller.view, isNull);
+
+    scroll.jumpTo(0);
+    await tester.pump();
+    await tester.drag(
+      find.byType(Chart),
+      const Offset(40, 0),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pump(kDoubleTapTimeout);
+    expect(controller.view, isNotNull);
   });
 }

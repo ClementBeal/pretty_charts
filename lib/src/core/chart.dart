@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
+import 'axis_labels.dart' show ChartTheme;
 import 'blended_coord.dart';
 import 'cartesian.dart';
 import 'cartesian_3d.dart';
@@ -57,8 +58,13 @@ class Chart extends StatefulWidget {
     this.transition = const ChartTransition(),
     this.controller,
     this.interactive = false,
+    this.zoomable = true,
     this.tooltipBuilder,
+    this.onHovered,
     this.onSelected,
+    this.theme = ChartTheme.light,
+    this.crosshairColor,
+    this.plotAspectRatio,
   });
 
   final Coord coord;
@@ -78,14 +84,35 @@ class Chart extends StatefulWidget {
   /// scrolling list does not catch the scroll.
   final bool interactive;
 
+  /// Whether an [interactive] chart zooms when the user pinches or scrolls.
+  /// When false, dragging is its only gesture: scrolling over it, with the
+  /// wheel or the trackpad, scrolls the page it is in.
+  final bool zoomable;
+
   /// The content of the tooltip for [ChartHit]: usually a [Text] of its
   /// values. The chart puts it in a bubble next to the item. No tooltip when
   /// null.
   final Widget Function(BuildContext context, ChartHit hit)? tooltipBuilder;
 
+  /// Called with the data item the mouse comes over, or with null when it
+  /// leaves the data.
+  final ValueChanged<ChartHit?>? onHovered;
+
   /// Called with the data item the user taps, or with null when they tap
   /// away from the data.
   final ValueChanged<ChartHit?>? onSelected;
+
+  /// The colors of the axes, the grid and the tooltip.
+  final ChartTheme theme;
+
+  /// When not null, two lines of this color cross at the pointer, across
+  /// the plot area, to read values on the axes.
+  final Color? crosshairColor;
+
+  /// The width of the plot area over its height, whatever the room the axes
+  /// take: with 1 and the same range on both axes, a circle stays round. The
+  /// plot is then centered in the space left. When null, it fills that space.
+  final double? plotAspectRatio;
 
   @override
   State<Chart> createState() => _ChartState();
@@ -130,7 +157,12 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
   void didUpdateWidget(Chart oldWidget) {
     super.didUpdateWidget(oldWidget);
     _animation.duration = widget.transition.duration;
-    _animateCoordChange = true;
+    // Rebuilt by a listener of the controller in the middle of a gesture, the
+    // chart still follows the fingers.
+    if (widget.coord != oldWidget.coord ||
+        widget.controller != oldWidget.controller) {
+      _animateCoordChange = true;
+    }
     // The data may have changed: the item may not be there anymore.
     _pointed = null;
 
@@ -176,6 +208,9 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
         _pointed = null;
       });
 
+  /// Where the mouse is over the chart, for the crosshair.
+  Offset? _hover;
+
   /// Points at the data item at [position], a pixel of the chart.
   void _pointAt(Offset position) {
     final chart = _renderChart;
@@ -184,6 +219,12 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     setState(() {
       _pointed = hit == null ? null : (hit: hit, pixel: chart!.pixelOf(hit));
     });
+  }
+
+  void _hoverAt(Offset position) {
+    final before = _pointed?.hit;
+    _pointAt(position);
+    if (_pointed?.hit != before) widget.onHovered?.call(_pointed?.hit);
   }
 
   /// Where the only finger on the chart went down, or null when there is
@@ -240,6 +281,11 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     _previousGestureScale = details.scale;
   }
 
+  void _onPanUpdate(DragUpdateDetails details) => _zoomAndPan(
+        focalPoint: details.localPosition,
+        delta: details.delta,
+      );
+
   void _onPointerSignal(PointerSignalEvent event) {
     if (event is! PointerScrollEvent) return;
     // Claim the scroll, so that a scrolling parent does not scroll as well.
@@ -265,9 +311,13 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
       animation: _animation,
       curve: widget.transition.curve,
       highlight: pointed?.hit,
+      theme: widget.theme,
+      plotAspectRatio: widget.plotAspectRatio,
     );
 
-    final pointsAtData = tooltipBuilder != null || widget.onSelected != null;
+    final pointsAtData = tooltipBuilder != null ||
+        widget.onHovered != null ||
+        widget.onSelected != null;
     if (tooltipBuilder != null) {
       chart = Stack(
         children: [
@@ -278,6 +328,7 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
                 child: CustomSingleChildLayout(
                   delegate: _TooltipLayout(pointed.pixel),
                   child: _TooltipBubble(
+                    theme: widget.theme,
                     child: tooltipBuilder(context, pointed.hit),
                   ),
                 ),
@@ -286,24 +337,59 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
         ],
       );
     }
+    final crosshairColor = widget.crosshairColor;
+    if (crosshairColor != null) {
+      chart = Stack(
+        children: [
+          chart,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _CrosshairPainter(
+                  _renderChart?.plotArea ?? Rect.zero,
+                  _hover,
+                  crosshairColor,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     if (widget.interactive) {
       chart = GestureDetector(
-        onScaleStart: _onScaleStart,
-        onScaleUpdate: _onScaleUpdate,
+        onScaleStart: widget.zoomable ? _onScaleStart : null,
+        onScaleUpdate: widget.zoomable ? _onScaleUpdate : null,
+        onPanUpdate: widget.zoomable ? null : _onPanUpdate,
         onDoubleTap: _controller.reset,
+        // The scale gesture takes the trackpad whatever this says.
+        supportedDevices: {...PointerDeviceKind.values}
+          ..remove(PointerDeviceKind.trackpad),
         child: chart,
       );
     }
-    if (pointsAtData) {
+    if (pointsAtData || crosshairColor != null) {
       chart = MouseRegion(
-        onHover: (event) => _pointAt(event.localPosition),
-        onExit: (_) => setState(() => _pointed = null),
+        onHover: (event) {
+          if (pointsAtData) _hoverAt(event.localPosition);
+          if (crosshairColor != null) {
+            setState(() => _hover = event.localPosition);
+          }
+        },
+        onExit: (_) {
+          if (_pointed != null) widget.onHovered?.call(null);
+          setState(() {
+            _pointed = null;
+            _hover = null;
+          });
+        },
         child: chart,
       );
     }
     if (widget.interactive || pointsAtData) {
       chart = Listener(
-        onPointerSignal: widget.interactive ? _onPointerSignal : null,
+        onPointerSignal:
+            widget.interactive && widget.zoomable ? _onPointerSignal : null,
         onPointerDown: pointsAtData ? _onPointerDown : null,
         onPointerUp: pointsAtData ? _onPointerUp : null,
         onPointerCancel: pointsAtData ? (_) => _down = null : null,
@@ -314,6 +400,33 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     }
     return chart;
   }
+}
+
+/// The two lines of the crosshair, across the plot area, through [position].
+class _CrosshairPainter extends CustomPainter {
+  const _CrosshairPainter(this.plotArea, this.position, this.color);
+
+  final Rect plotArea;
+  final Offset? position;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = position;
+    if (at == null || !plotArea.contains(at)) return;
+    final paint = Paint()..color = color;
+    canvas
+      ..drawLine(
+          Offset(at.dx, plotArea.top), Offset(at.dx, plotArea.bottom), paint)
+      ..drawLine(
+          Offset(plotArea.left, at.dy), Offset(plotArea.right, at.dy), paint);
+  }
+
+  @override
+  bool shouldRepaint(_CrosshairPainter old) =>
+      old.plotArea != plotArea ||
+      old.position != position ||
+      old.color != color;
 }
 
 /// Puts the tooltip above and right of the item, or on the other side when
@@ -350,20 +463,21 @@ class _TooltipLayout extends SingleChildLayoutDelegate {
 }
 
 class _TooltipBubble extends StatelessWidget {
-  const _TooltipBubble({required this.child});
+  const _TooltipBubble({required this.theme, required this.child});
 
+  final ChartTheme theme;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
         decoration: BoxDecoration(
-          color: const Color(0xE6212121),
+          color: theme.tooltipBackground,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: DefaultTextStyle.merge(
-            style: const TextStyle(color: Color(0xFFFFFFFF), fontSize: 12),
+            style: TextStyle(color: theme.tooltipText, fontSize: 12),
             child: child,
           ),
         ),
@@ -380,8 +494,12 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
     required this.animation,
     required this.curve,
     required this.highlight,
+    required this.theme,
+    required this.plotAspectRatio,
   });
 
+  final double? plotAspectRatio;
+  final ChartTheme theme;
   final Coord coord;
   final bool animateCoordChange;
   final List<ChartAxis> axes;
@@ -397,7 +515,10 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
         layers: layers,
         animation: animation,
         curve: curve,
-      )..highlight = highlight;
+      )
+        ..highlight = highlight
+        ..theme = theme
+        ..plotAspectRatio = plotAspectRatio;
 
   @override
   void updateRenderObject(BuildContext context, RenderChart renderObject) {
@@ -406,7 +527,9 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
       ..axes = axes
       ..curve = curve
       ..layers = layers
-      ..highlight = highlight;
+      ..highlight = highlight
+      ..theme = theme
+      ..plotAspectRatio = plotAspectRatio;
   }
 }
 
@@ -463,6 +586,13 @@ class RenderChart extends RenderBox {
       _marginsTo = _measureAxes(fitted);
     }
     markNeedsLayout();
+  }
+
+  ChartTheme _theme = ChartTheme.light;
+  set theme(ChartTheme value) {
+    if (value == _theme) return;
+    _theme = value;
+    markNeedsPaint();
   }
 
   ChartHit? _highlight;
@@ -738,13 +868,33 @@ class RenderChart extends RenderBox {
   Rect get plotArea => _plotArea;
   Rect _plotArea = Rect.zero;
 
-  @override
-  void performLayout() {
-    _plotArea = _marginsOnScreen.deflateRect(Offset.zero & size);
+  double? _plotAspectRatio;
+  set plotAspectRatio(double? value) {
+    if (value == _plotAspectRatio) return;
+    _plotAspectRatio = value;
+    markNeedsLayout();
   }
 
   @override
-  void paint(PaintingContext context, Offset offset) {
+  void performLayout() {
+    final available = _marginsOnScreen.deflateRect(Offset.zero & size);
+    _plotArea = switch (_plotAspectRatio) {
+      final ratio? when !available.isEmpty => Alignment.center.inscribe(
+          Size(
+            math.min(available.width, available.height * ratio),
+            math.min(available.height, available.width / ratio),
+          ),
+          available,
+        ),
+      _ => available,
+    };
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      ChartTheme.paintWith(_theme, () => _paint(context, offset));
+
+  void _paint(PaintingContext context, Offset offset) {
     final canvas = context.canvas;
     final plotArea = _plotArea.shift(offset);
     // The chart is too small to leave any room for the plot.

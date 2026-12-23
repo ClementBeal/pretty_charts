@@ -372,7 +372,7 @@ final class _Box {
   /// A tick at the end of a scale may be a hair beyond it.
   static const _onEdge = 1e-9;
 
-  static final _linePaint = Paint()
+  static Paint get _linePaint => Paint()
     ..color = axisColor
     ..strokeWidth = 1
     ..style = PaintingStyle.stroke;

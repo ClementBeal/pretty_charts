@@ -86,7 +86,24 @@ final class BoxPlotLayer extends ChartLayer {
     this.label,
     this.width = 0.6,
     this.whiskerRange = 1.5,
-  });
+    this.horizontal = false,
+  }) : givenStats = null;
+
+  /// A box per entry of [stats], worked out by the caller: quartiles, ends
+  /// of the whiskers and outliers as they must show.
+  const BoxPlotLayer.fromStats({
+    required super.key,
+    required this.x,
+    required List<BoxStats> stats,
+    required this.color,
+    this.label,
+    this.width = 0.6,
+    this.horizontal = false,
+  })  : givenStats = stats,
+        samples = const [],
+        whiskerRange = 1.5;
+
+  final List<BoxStats>? givenStats;
 
   /// Where each box is centered along x.
   final List<double> x;
@@ -101,8 +118,12 @@ final class BoxPlotLayer extends ChartLayer {
   /// The name of the layer in a `ChartLegend`; left out of it when null.
   final String? label;
 
-  /// In data units along x.
+  /// In data units across the boxes: along x.
   final double width;
+
+  /// Whether the boxes lie along x, centered on their y, instead of
+  /// standing along y.
+  final bool horizontal;
 
   /// How far the whiskers may reach beyond the box, in times its height.
   final double whiskerRange;
@@ -112,7 +133,9 @@ final class BoxPlotLayer extends ChartLayer {
   Object get outliersKey => (key, #outliers);
 
   /// The stats of each box.
-  List<BoxStats> get stats => [
+  List<BoxStats> get stats =>
+      givenStats ??
+      [
         for (final sample in samples)
           boxStatsOf(sample, whiskerRange: whiskerRange),
       ];
@@ -142,8 +165,8 @@ final class BoxPlotLayer extends ChartLayer {
 
   @override
   List<Mark> build() {
-    assert(x.length == samples.length, 'one x per sample');
     final stats = this.stats;
+    assert(x.length == stats.length, 'one x per sample');
     final half = width / 2;
     final corners = Float64List(stats.length * 4);
     final medians = Float64List(stats.length * 3 * 2);
@@ -185,6 +208,21 @@ final class BoxPlotLayer extends ChartLayer {
         outliers.addAll([center, outlier]);
       }
     }
+    final outlierPositions = Float64List.fromList(outliers);
+    if (horizontal) {
+      for (final coordinates in [
+        corners,
+        medians,
+        whiskers,
+        outlierPositions
+      ]) {
+        for (var i = 0; i < coordinates.length; i += 2) {
+          final first = coordinates[i];
+          coordinates[i] = coordinates[i + 1];
+          coordinates[i + 1] = first;
+        }
+      }
+    }
     return [
       PathMark(
           key: whiskersKey, points: whiskers, color: color, strokeWidth: 1.5),
@@ -198,7 +236,7 @@ final class BoxPlotLayer extends ChartLayer {
       PathMark(key: medianKey, points: medians, color: color, strokeWidth: 2.5),
       PointsMark(
         key: outliersKey,
-        positions: Float64List.fromList(outliers),
+        positions: outlierPositions,
         color: color,
         radius: 3,
       ),

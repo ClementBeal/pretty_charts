@@ -5,7 +5,7 @@
 library;
 
 export 'src/core/area_layer.dart';
-export 'src/core/axis_labels.dart' show TickFormat;
+export 'src/core/axis_labels.dart' show ChartTheme, TickFormat;
 export 'src/core/bar_layer.dart';
 export 'src/core/blended_coord.dart';
 export 'src/core/box_plot_layer.dart';

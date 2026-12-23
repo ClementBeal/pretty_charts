@@ -7,7 +7,7 @@ import 'cartesian.dart';
 import 'core.dart';
 import 'mark_painting.dart';
 
-enum CartesianAxisSide { bottom, left }
+enum CartesianAxisSide { bottom, left, top, right }
 
 /// The axis line, ticks, labels and [title] on one side of a [Cartesian]
 /// plot, and optionally a [grid] across it.
@@ -34,6 +34,7 @@ final class CartesianAxis extends ChartAxis {
   /// Shows the x scale under the plot.
   const CartesianAxis.bottom({
     this.tickCount = 5,
+    this.tickValues,
     this.formatLabel,
     this.title,
     this.grid = false,
@@ -42,15 +43,41 @@ final class CartesianAxis extends ChartAxis {
   /// Shows the y scale left of the plot.
   const CartesianAxis.left({
     this.tickCount = 5,
+    this.tickValues,
     this.formatLabel,
     this.title,
     this.grid = false,
   }) : side = CartesianAxisSide.left;
 
+  /// Shows the x scale above the plot, like a second scale: with
+  /// [tickValues] at the places of the x scale, and [formatLabel] writing
+  /// what they stand for there.
+  const CartesianAxis.top({
+    this.tickCount = 5,
+    this.tickValues,
+    this.formatLabel,
+    this.title,
+    this.grid = false,
+  }) : side = CartesianAxisSide.top;
+
+  /// Shows the y scale right of the plot: see [CartesianAxis.top].
+  const CartesianAxis.right({
+    this.tickCount = 5,
+    this.tickValues,
+    this.formatLabel,
+    this.title,
+    this.grid = false,
+  }) : side = CartesianAxisSide.right;
+
   final CartesianAxisSide side;
 
   /// Approximate number of ticks: the scale picks round values near it.
   final int tickCount;
+
+  /// Where the ticks are, instead of the round values the scale picks near
+  /// [tickCount]: whole numbers, for instance. Those outside the scale are
+  /// not drawn.
+  final List<double>? tickValues;
 
   /// Writes the labels; by default, the scale does.
   final TickFormat? formatLabel;
@@ -99,6 +126,16 @@ final class CartesianAxis extends ChartAxis {
         ),
       CartesianAxisSide.left => EdgeInsets.only(
           left: _tickLength + _labelGap + widest + titleRoom,
+          top: tallest / 2,
+          bottom: tallest / 2,
+        ),
+      CartesianAxisSide.top => EdgeInsets.only(
+          top: _tickLength + _labelGap + tallest + titleRoom,
+          left: widest / 2,
+          right: widest / 2,
+        ),
+      CartesianAxisSide.right => EdgeInsets.only(
+          right: _tickLength + _labelGap + widest + titleRoom,
           top: tallest / 2,
           bottom: tallest / 2,
         ),
@@ -173,7 +210,7 @@ final class CartesianAxis extends ChartAxis {
     if (fading) canvas.restore();
   }
 
-  static final _linePaint = Paint()
+  static Paint get _linePaint => Paint()
     ..color = axisColor
     ..strokeWidth = 1
     ..style = PaintingStyle.stroke;
@@ -201,7 +238,7 @@ final class CartesianAxis extends ChartAxis {
 
     final scales = [
       for (final (:cartesian, :weight) in byWeight)
-        if (_scale(cartesian).ticks(tickCount) case final ticks)
+        if (_ticksOf(cartesian) case final ticks)
           (
             cartesian: cartesian,
             ticks: ticks,
@@ -301,7 +338,7 @@ final class CartesianAxis extends ChartAxis {
 
     for (final candidate in cartesians) {
       final (along, across) = (_scale(candidate), _acrossScale(candidate));
-      final at = across.denormalize(0);
+      final at = _acrossAt(across, 0);
       final middle = along.denormalize(0.5);
       if (!placeable(middle, at)) continue;
       final ends = [
@@ -313,7 +350,7 @@ final class CartesianAxis extends ChartAxis {
       ]..sort();
       final fars = [
         for (final cartesian in cartesians)
-          if (_acrossScale(cartesian).denormalize(1) case final far
+          if (_acrossAt(_acrossScale(cartesian), 1) case final far
               when placeable(middle, far))
             far,
       ];
@@ -324,7 +361,7 @@ final class CartesianAxis extends ChartAxis {
       return (
         along: along,
         pixel: (alongValue, position, [_]) =>
-            pixel(alongValue, across.denormalize(position)),
+            pixel(alongValue, _acrossAt(across, position)),
         gridLine: (alongValue, [_]) => projectLine(
               coord,
               plotArea,
@@ -361,7 +398,7 @@ final class CartesianAxis extends ChartAxis {
     Offset placeIn(Cartesian cartesian, double alongValue, double position) {
       final (first, second) = _point(
         alongValue,
-        _acrossScale(cartesian).denormalize(position),
+        _acrossAt(_acrossScale(cartesian), position),
       );
       return cartesian.project(first, second, plotArea);
     }
@@ -387,6 +424,14 @@ final class CartesianAxis extends ChartAxis {
         path
           ..moveTo(plotArea.left, plotArea.top)
           ..lineTo(plotArea.left, plotArea.bottom);
+      case CartesianAxisSide.top:
+        path
+          ..moveTo(plotArea.left, plotArea.top)
+          ..lineTo(plotArea.right, plotArea.top);
+      case CartesianAxisSide.right:
+        path
+          ..moveTo(plotArea.right, plotArea.top)
+          ..lineTo(plotArea.right, plotArea.bottom);
     }
 
     return (
@@ -418,34 +463,55 @@ final class CartesianAxis extends ChartAxis {
   /// other one.
   (double, double) _point(double alongValue, double acrossValue) =>
       switch (side) {
-        CartesianAxisSide.bottom => (alongValue, acrossValue),
-        CartesianAxisSide.left => (acrossValue, alongValue),
+        CartesianAxisSide.bottom || CartesianAxisSide.top => (
+            alongValue,
+            acrossValue
+          ),
+        CartesianAxisSide.left || CartesianAxisSide.right => (
+            acrossValue,
+            alongValue
+          ),
       };
+
+  /// The value across the axis at [position]: 0 on the axis, 1 at the
+  /// opposite edge of the plot, whichever edge the axis is on.
+  double _acrossAt(Scale across, double position) => across.denormalize(
+        side == CartesianAxisSide.top || side == CartesianAxisSide.right
+            ? 1 - position
+            : position,
+      );
 
   /// When the pixels say nothing, the directions in a [Cartesian].
   Offset get _outward => switch (side) {
         CartesianAxisSide.bottom => const Offset(0, 1),
         CartesianAxisSide.left => const Offset(-1, 0),
+        CartesianAxisSide.top => const Offset(0, -1),
+        CartesianAxisSide.right => const Offset(1, 0),
       };
 
   Offset get _alongAxis => switch (side) {
-        CartesianAxisSide.bottom => const Offset(1, 0),
-        CartesianAxisSide.left => const Offset(0, -1),
+        CartesianAxisSide.bottom || CartesianAxisSide.top => const Offset(1, 0),
+        CartesianAxisSide.left ||
+        CartesianAxisSide.right =>
+          const Offset(0, -1),
       };
 
   Scale _acrossScale(Cartesian cartesian) => switch (side) {
-        CartesianAxisSide.bottom => cartesian.y,
-        CartesianAxisSide.left => cartesian.x,
+        CartesianAxisSide.bottom || CartesianAxisSide.top => cartesian.y,
+        CartesianAxisSide.left || CartesianAxisSide.right => cartesian.x,
       };
 
+  List<double> _ticksOf(Cartesian cartesian) =>
+      tickValues ?? _scale(cartesian).ticks(tickCount);
+
   Scale _scale(Cartesian cartesian) => switch (side) {
-        CartesianAxisSide.bottom => cartesian.x,
-        CartesianAxisSide.left => cartesian.y,
+        CartesianAxisSide.bottom || CartesianAxisSide.top => cartesian.x,
+        CartesianAxisSide.left || CartesianAxisSide.right => cartesian.y,
       };
 
   List<TextPainter> _layoutLabels(Cartesian cartesian, [List<double>? ticks]) {
     final scale = _scale(cartesian);
-    return layoutLabels(ticks ?? scale.ticks(tickCount), scale, formatLabel);
+    return layoutLabels(ticks ?? _ticksOf(cartesian), scale, formatLabel);
   }
 
   TextPainter? _layoutTitle() =>

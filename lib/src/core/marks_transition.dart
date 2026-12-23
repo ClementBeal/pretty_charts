@@ -392,6 +392,7 @@ final class MarksTransition {
         bounds: bounds ?? mark.bounds,
         outward: mark.outward,
         anchor: mark.anchor,
+        keepAll: mark.keepAll,
       );
 
   static (PathMark, PathMark) _alignLines(PathMark start, PathMark end) {
@@ -408,6 +409,7 @@ final class MarksTransition {
         points: points,
         color: mark.color,
         strokeWidth: mark.strokeWidth,
+        dash: mark.dash,
       );
 
   /// The marks at [progress], from 0 (old marks) to 1 (new marks).
@@ -470,12 +472,14 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         radii: start.radii == null && end.radii == null
             ? null
             : _lerpCoordinates(_radiiOf(start), _radiiOf(end), progress),
+        shape: end.shape,
       ),
     (final PathMark start, final PathMark end) => PathMark(
         key: end.key,
         points: _lerpCoordinates(start.points, end.points, progress),
         color: Color.lerp(start.color, end.color, progress)!,
         strokeWidth: lerpDouble(start.strokeWidth, end.strokeWidth, progress)!,
+        dash: end.dash,
       ),
     (final RectsMark start, final RectsMark end) => RectsMark(
         key: end.key,
@@ -515,6 +519,7 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         },
         outward: end.outward,
         anchor: end.anchor,
+        keepAll: end.keepAll,
       ),
     (final ContourMark start, final ContourMark end) => ContourMark(
         key: end.key,
@@ -580,6 +585,8 @@ Mark lerpMark(Mark from, Mark to, double progress) {
         columns: end.columns,
         x: start.x == end.x ? end.x : _lerpRange(start.x, end.x, progress),
         y: start.y == end.y ? end.y : _lerpRange(start.y, end.y, progress),
+        xs: _lerpPlaces(start.xs, end.xs, progress),
+        ys: _lerpPlaces(start.ys, end.ys, progress),
         colors: _lerpColorList(start.colors, end.colors, progress)!,
         meshColor: switch ((start.meshColor, end.meshColor)) {
           (final from?, final to?) => Color.lerp(from, to, progress),
@@ -602,6 +609,17 @@ Mark lerpMark(Mark from, Mark to, double progress) {
     _ => to,
   };
 }
+
+/// The coordinates between [start] and [end], or [end] when one of them is
+/// evenly spread and has none.
+Float64List? _lerpPlaces(
+  Float64List? start,
+  Float64List? end,
+  double progress,
+) =>
+    start == null || end == null || identical(start, end)
+        ? end
+        : _lerpCoordinates(start, end, progress);
 
 /// The color of each of [count] items between [start] and [end], or null
 /// when the items of neither have their own: they have that of their mark.

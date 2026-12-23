@@ -14,6 +14,7 @@ final class LineLayer<T> extends XYLayer<T> {
     required this.color,
     this.label,
     this.strokeWidth = 2,
+    this.dash,
   });
 
   const LineLayer.from(
@@ -24,6 +25,7 @@ final class LineLayer<T> extends XYLayer<T> {
     required this.color,
     this.label,
     this.strokeWidth = 2,
+    this.dash,
   }) : super.from();
 
   final Color color;
@@ -33,6 +35,10 @@ final class LineLayer<T> extends XYLayer<T> {
 
   /// In pixels.
   final double strokeWidth;
+
+  /// Lengths in pixels of the dashes and of the gaps after them, in turn;
+  /// a solid line when null. See [PathMark.dash].
+  final List<double>? dash;
 
   @override
   LegendEntry? get legendEntry => switch (label) {
@@ -47,6 +53,7 @@ final class LineLayer<T> extends XYLayer<T> {
           points: interleavedValues(),
           color: color,
           strokeWidth: strokeWidth,
+          dash: dash,
         ),
       ];
 }

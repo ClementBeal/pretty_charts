@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/painting.dart';
 
 import 'core.dart';
@@ -7,14 +8,72 @@ import 'core.dart';
 /// Writes a tick value as a label, e.g. `(month) => months[month.round()]`.
 typedef TickFormat = String Function(double tick);
 
-const axisColor = Color(0xFF424242);
-const gridColor = Color(0xFFE0E0E0);
-const axisLabelStyle = TextStyle(color: axisColor, fontSize: 12);
-const axisTitleStyle = TextStyle(
-  color: axisColor,
-  fontSize: 12,
-  fontWeight: FontWeight.w600,
-);
+/// The colors of what surrounds the data: axes, grid and tooltip. Pass it to
+/// [Chart.theme] and [ColorBar.theme]; the dark one suits a dark background.
+@immutable
+class ChartTheme {
+  const ChartTheme({
+    required this.axis,
+    required this.grid,
+    required this.tooltipBackground,
+    required this.tooltipText,
+  });
+
+  static const light = ChartTheme(
+    axis: Color(0xFF424242),
+    grid: Color(0xFFE0E0E0),
+    tooltipBackground: Color(0xE6212121),
+    tooltipText: Color(0xFFFFFFFF),
+  );
+
+  static const dark = ChartTheme(
+    axis: Color(0xFFBDBDBD),
+    grid: Color(0xFF424242),
+    tooltipBackground: Color(0xE6EEEEEE),
+    tooltipText: Color(0xFF212121),
+  );
+
+  final Color axis;
+  final Color grid;
+  final Color tooltipBackground;
+  final Color tooltipText;
+
+  /// The theme of the chart being painted. The axes read it while a chart
+  /// paints: painting is synchronous, so the previous theme comes back
+  /// right after.
+  static ChartTheme current = light;
+
+  /// Calls [paint] with [theme] as the [current] one.
+  static void paintWith(ChartTheme theme, void Function() paint) {
+    final previous = current;
+    current = theme;
+    try {
+      paint();
+    } finally {
+      current = previous;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChartTheme &&
+      other.axis == axis &&
+      other.grid == grid &&
+      other.tooltipBackground == tooltipBackground &&
+      other.tooltipText == tooltipText;
+
+  @override
+  int get hashCode => Object.hash(axis, grid, tooltipBackground, tooltipText);
+}
+
+Color get axisColor => ChartTheme.current.axis;
+Color get gridColor => ChartTheme.current.grid;
+TextStyle get axisLabelStyle => TextStyle(color: axisColor, fontSize: 12);
+TextStyle get axisTitleStyle => TextStyle(
+      color: axisColor,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+    );
 
 /// One laid out label per tick of [scale], written with [format], or by
 /// default by the scale itself. Call [disposeLabels] once they are painted.
@@ -73,18 +132,28 @@ class LabelCanvas {
 
   /// Paints [label] with its center at [center], turned by [angle] radians.
   void paintRotated(TextPainter label, Offset center, double angle) {
-    final (cos, sin) = (math.cos(angle).abs(), math.sin(angle).abs());
-    final bounds = Rect.fromCenter(
-      center: center,
-      width: label.width * cos + label.height * sin,
-      height: label.width * sin + label.height * cos,
-    );
-    if (_take(bounds)) _paintRotated(canvas, label, center, angle);
+    // Cut along the text into pieces as long as it is high: the bounds of the
+    // whole text would also take the empty corners on both sides of it.
+    final direction = Offset(math.cos(angle), math.sin(angle));
+    final (cos, sin) = (direction.dx.abs(), direction.dy.abs());
+    final count = math.max(1, (label.width / label.height).ceil());
+    final length = label.width / count;
+    final pieces = [
+      for (var i = 0; i < count; i++)
+        Rect.fromCenter(
+          center: center + direction * (length * (i + 0.5) - label.width / 2),
+          width: length * cos + label.height * sin,
+          height: length * sin + label.height * cos,
+        ),
+    ];
+    if (_takeAll(pieces)) _paintRotated(canvas, label, center, angle);
   }
 
-  bool _take(Rect area) {
-    if (_taken.any(area.overlaps)) return false;
-    _taken.add(area);
+  bool _take(Rect area) => _takeAll([area]);
+
+  bool _takeAll(List<Rect> areas) {
+    if (areas.any((area) => _taken.any(area.overlaps))) return false;
+    _taken.addAll(areas);
     return true;
   }
 }

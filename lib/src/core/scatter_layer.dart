@@ -14,6 +14,7 @@ final class ScatterLayer<T> extends XYLayer<T> {
     required this.color,
     this.label,
     this.radius = 4,
+    this.shape = PointShape.circle,
   });
 
   const ScatterLayer.from(
@@ -24,6 +25,7 @@ final class ScatterLayer<T> extends XYLayer<T> {
     required this.color,
     this.label,
     this.radius = 4,
+    this.shape = PointShape.circle,
   }) : super.from();
 
   final Color color;
@@ -33,6 +35,9 @@ final class ScatterLayer<T> extends XYLayer<T> {
 
   /// In pixels.
   final double radius;
+
+  /// How each point is drawn.
+  final PointShape shape;
 
   @override
   LegendEntry? get legendEntry => switch (label) {
@@ -51,6 +56,7 @@ final class ScatterLayer<T> extends XYLayer<T> {
           positions: interleavedValues(),
           color: color,
           radius: radius,
+          shape: shape,
         ),
       ];
 }

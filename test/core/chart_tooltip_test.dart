@@ -11,6 +11,7 @@ void main() {
   /// A 200×100 chart showing 0..10 on both axes: (5, 5) is at the pixel
   /// (100, 50), and a bar covers x 7 to 9 up to y 5.
   Widget chart({
+    ValueChanged<ChartHit?>? onHovered,
     ValueChanged<ChartHit?>? onSelected,
     bool interactive = false,
   }) =>
@@ -32,6 +33,7 @@ void main() {
               ],
               tooltipBuilder: (context, hit) =>
                   Text('${hit.layerKey} #${hit.index}: ${hit.x}, ${hit.y}'),
+              onHovered: onHovered,
               onSelected: onSelected,
               interactive: interactive,
             ),
@@ -57,6 +59,26 @@ void main() {
     expect(find.text('bars #0: 8.0, 5.0'), findsOneWidget);
 
     await mouse.removePointer();
+  });
+
+  testWidgets('tells once which item the mouse comes over, and when it leaves',
+      (tester) async {
+    final hovered = <ChartHit?>[];
+    await tester.pumpWidget(chart(onHovered: hovered.add));
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(30, 20));
+    for (final position in const [
+      Offset(100, 50),
+      Offset(102, 50),
+      Offset(150, 90),
+      Offset(300, 300),
+    ]) {
+      await mouse.moveTo(position);
+      await tester.pump();
+    }
+    await mouse.removePointer();
+
+    expect(hovered.map((hit) => hit?.layerKey), ['points', 'bars', null]);
   });
 
   testWidgets('tells which item is tapped, or that none is', (tester) async {

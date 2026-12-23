@@ -199,6 +199,21 @@ sealed class Mark {
   final Object key;
 }
 
+/// How a point is drawn.
+enum PointShape {
+  /// A filled disc.
+  circle,
+
+  /// A plus sign, as wide as the disc would be.
+  cross,
+
+  /// The outline of a square, as wide as the disc would be.
+  square,
+
+  /// A filled diamond, as wide as the disc would be.
+  diamond,
+}
+
 /// A line through points.
 final class PathMark extends Mark {
   const PathMark({
@@ -206,6 +221,7 @@ final class PathMark extends Mark {
     required this.points,
     required this.color,
     this.strokeWidth = 2,
+    this.dash,
   });
 
   /// Data coordinates, interleaved: `x0, y0, x1, y1, …`.
@@ -215,6 +231,11 @@ final class PathMark extends Mark {
 
   /// In pixels.
   final double strokeWidth;
+
+  /// Lengths in pixels of the dashes and of the gaps after them, in turn:
+  /// `[6, 4]` draws 6 pixels, leaves 4, and starts again. A solid line when
+  /// null.
+  final List<double>? dash;
 }
 
 /// A set of points.
@@ -225,6 +246,7 @@ final class PointsMark extends Mark {
     required this.color,
     this.radius = 4,
     this.radii,
+    this.shape = PointShape.circle,
   });
 
   /// Data coordinates, interleaved: `x0, y0, x1, y1, …`.
@@ -241,6 +263,9 @@ final class PointsMark extends Mark {
   /// One radius per point, in pixels, or null when they all have [radius]:
   /// bubbles.
   final Float64List? radii;
+
+  /// Bubbles ([radii]) are always discs.
+  final PointShape shape;
 
   double radiusAt(int index) => radii?[index] ?? radius;
 }
@@ -356,6 +381,7 @@ final class TextMark extends Mark {
     this.bounds,
     this.outward = false,
     this.anchor = TextAnchor.center,
+    this.keepAll = false,
   });
 
   /// Where each text is centered, in data coordinates, interleaved: `x0, y0,
@@ -398,6 +424,10 @@ final class TextMark extends Mark {
   /// centered on it, or just after it or before it, as the names of the
   /// nodes beside them.
   final TextAnchor anchor;
+
+  /// Whether to paint every text, even where it covers another one. By
+  /// default, the later ones are left out.
+  final bool keepAll;
 
   double fontSizeAt(int index) => fontSizes?[index] ?? fontSize;
 }
@@ -583,6 +613,8 @@ final class SurfaceMark extends Mark3D {
     required this.columns,
     required this.x,
     required this.y,
+    this.xs,
+    this.ys,
     required this.colors,
     this.meshColor,
     this.meshWidth = 0.5,
@@ -607,6 +639,14 @@ final class SurfaceMark extends Mark3D {
   /// The range the grid covers along y, from its first row to its last.
   final DataRange y;
 
+  /// The x of each point, in the order of [values], or null when the columns
+  /// are evenly spread over [x].
+  final Float64List? xs;
+
+  /// The y of each point, in the order of [values], or null when the rows
+  /// are evenly spread over [y].
+  final Float64List? ys;
+
   /// The color of each point, in the order of [values]. Between them, the
   /// colors blend.
   final List<Color> colors;
@@ -628,13 +668,19 @@ final class SurfaceMark extends Mark3D {
   /// In pixels.
   final double levelWidth;
 
-  /// The x of the column [column].
-  double xAt(int column) =>
-      columns < 2 ? x.min : x.min + (x.max - x.min) * column / (columns - 1);
+  /// The x of the point [index].
+  double xAt(int index) =>
+      xs?[index] ??
+      (columns < 2
+          ? x.min
+          : x.min + (x.max - x.min) * (index % columns) / (columns - 1));
 
-  /// The y of the row [row].
-  double yAt(int row) =>
-      rows < 2 ? y.min : y.min + (y.max - y.min) * row / (rows - 1);
+  /// The y of the point [index].
+  double yAt(int index) =>
+      ys?[index] ??
+      (rows < 2
+          ? y.min
+          : y.min + (y.max - y.min) * (index ~/ columns) / (rows - 1));
 
   @override
   SurfaceMark withOpacity(double opacity) => SurfaceMark(
@@ -643,6 +689,8 @@ final class SurfaceMark extends Mark3D {
         columns: columns,
         x: x,
         y: y,
+        xs: xs,
+        ys: ys,
         colors: colors,
         meshColor: meshColor,
         meshWidth: meshWidth,

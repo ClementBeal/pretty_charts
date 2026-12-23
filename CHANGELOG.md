@@ -18,9 +18,14 @@ them, and animates every change:
 - hierarchies and flows: `SunburstLayer` (an icicle chart in a
   `Cartesian`), `SankeyLayer`
 - vector fields: `QuiverLayer`, `StreamlineLayer`
+- 3D: `Cartesian3D`, whose camera can be kept in bounds, with
+  `SurfaceLayer` (over a rectangle or any other shape), `Scatter3DLayer` and
+  `Line3DLayer`
 - dashboards: `GaugeLayer`, `FunnelLayer`, `CalendarHeatmapLayer`
 - axes, grids, a `ChartLegend`, a `ColorBar` and color scales
-- zoom and pan, tooltips, taps on the data
+- zoom and pan, or pan only with `zoomable: false`, tooltips, taps on the
+  data, `onHovered`
+- `plotAspectRatio`, a plot area of fixed proportions
 
 ## 0.0.1-dev.1
 

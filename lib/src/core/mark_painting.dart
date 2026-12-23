@@ -241,13 +241,37 @@ void _paintPath(Canvas canvas, PathMark mark, Coord coord, Rect plotArea) {
   }
 
   canvas.drawPath(
-    path.path,
+    switch (mark.dash) {
+      final dash? => _dashed(path.path, dash),
+      null => path.path,
+    },
     Paint()
       ..style = PaintingStyle.stroke
       ..color = mark.color
       ..strokeWidth = mark.strokeWidth
       ..strokeJoin = StrokeJoin.round,
   );
+}
+
+/// [path] cut into dashes: [pattern] holds the length of a dash, then of
+/// the gap after it, and so on, starting over at each end.
+Path _dashed(Path path, List<double> pattern) {
+  final dashed = Path();
+  if (pattern.isEmpty || pattern.any((length) => !(length > 0))) return path;
+  for (final contour in path.computeMetrics()) {
+    var distance = 0.0;
+    for (var i = 0; distance < contour.length; i++) {
+      final length = pattern[i % pattern.length];
+      if (i.isEven) {
+        dashed.addPath(
+          contour.extractPath(distance, distance + length),
+          Offset.zero,
+        );
+      }
+      distance += length;
+    }
+  }
+  return dashed;
 }
 
 /// All the rectangles of [mark] of the same color as one path, in a single
@@ -509,7 +533,9 @@ void _paintTexts(Canvas canvas, TextMark mark, Coord coord, Rect plotArea) {
       }
     }
     final box = middle - Offset(text.width / 2, text.height / 2) & text.size;
-    if (_fits(box, mark.bounds, i, coord, plotArea)) {
+    if (mark.keepAll) {
+      text.paint(canvas, box.topLeft);
+    } else if (_fits(box, mark.bounds, i, coord, plotArea)) {
       labelCanvas.paintAt(text, box.topLeft);
     }
     text.dispose();
@@ -550,6 +576,9 @@ bool _fits(
 
 void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
   if (mark.radii != null) return _paintBubbles(canvas, mark, coord, plotArea);
+  if (mark.shape != PointShape.circle) {
+    return _paintMarkers(canvas, mark, coord, plotArea);
+  }
   final positions = mark.positions;
   final screenPositions = Float32List(positions.length);
   var written = 0;
@@ -571,6 +600,45 @@ void _paintPoints(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
       ..color = mark.color
       ..strokeWidth = mark.radius * 2
       ..strokeCap = StrokeCap.round,
+  );
+}
+
+/// Points drawn as crosses or square outlines, all in a single path.
+void _paintMarkers(Canvas canvas, PointsMark mark, Coord coord, Rect plotArea) {
+  final path = Path();
+  final radius = mark.radius;
+  for (var i = 0; i < mark.positions.length; i += 2) {
+    final center =
+        coord.project(mark.positions[i], mark.positions[i + 1], plotArea);
+    if (!center.isFinite) continue;
+    switch (mark.shape) {
+      case PointShape.cross:
+        path
+          ..moveTo(center.dx - radius, center.dy)
+          ..lineTo(center.dx + radius, center.dy)
+          ..moveTo(center.dx, center.dy - radius)
+          ..lineTo(center.dx, center.dy + radius);
+      case PointShape.square:
+        path.addRect(Rect.fromCircle(center: center, radius: radius));
+      case PointShape.diamond:
+        path
+          ..moveTo(center.dx - radius, center.dy)
+          ..lineTo(center.dx, center.dy - radius)
+          ..lineTo(center.dx + radius, center.dy)
+          ..lineTo(center.dx, center.dy + radius)
+          ..close();
+      case PointShape.circle:
+        break;
+    }
+  }
+  canvas.drawPath(
+    path,
+    Paint()
+      ..style = mark.shape == PointShape.diamond
+          ? PaintingStyle.fill
+          : PaintingStyle.stroke
+      ..color = mark.color
+      ..strokeWidth = mark.shape == PointShape.cross ? 2 : 1.5,
   );
 }
 

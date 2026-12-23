@@ -56,6 +56,10 @@ typedef _Vertex = ({double x, double y, double value});
 /// overlap nor leave gaps, even in a cell whose opposite corners are above
 /// the level and the others below, where cutting the whole cell would be
 /// ambiguous.
+///
+/// A cell with one corner missing keeps the triangle of its three others: the
+/// values of a triangle, with nothing beyond a diagonal of the grid, are drawn
+/// up to its side.
 final class Contours {
   Contours(ContourMark mark)
       : _values = mark.values,
@@ -71,6 +75,30 @@ final class Contours {
         bands = [for (var i = 0; i <= mark.levels.length; i++) <Float64List>[]],
         lines = List.filled(mark.levels.length, Float64List(0)) {
     final segments = [for (final _ in levels) <(int, int)>[]];
+    void addTriangle(List<_Vertex> triangle, List<int> edges) {
+      final values = [for (final vertex in triangle) vertex.value];
+      final low = _bandOf(values.reduce(math.min));
+      final high = _bandOf(values.reduce(math.max));
+      for (var band = low; band <= high; band++) {
+        var piece = triangle;
+        if (band > 0) piece = _clip(piece, levels[band - 1], above: true);
+        if (band < levels.length) {
+          piece = _clip(piece, levels[band], above: false);
+        }
+        if (piece.length >= 3) {
+          bands[band].add(
+            Float64List.fromList([
+              for (final vertex in piece) ...[vertex.x, vertex.y],
+            ]),
+          );
+        }
+      }
+      // A level is crossed when some corners are above it, and some not.
+      for (var level = low; level < high; level++) {
+        segments[level].add(_cut(values, edges, levels[level]));
+      }
+    }
+
     for (var j = 0; j + 1 < _rows; j++) {
       // Cells side by side within one region become one rectangle.
       int? runBand;
@@ -90,8 +118,28 @@ final class Contours {
       for (var i = 0; i + 1 < _columns; i++) {
         final corners = _cornersOf(i, j);
         final values = [for (final corner in corners) _values[corner]];
-        if (values.any((value) => !value.isFinite)) {
+        _Vertex corner(int k) => (
+              x: _xs[i + _cornerX[k]],
+              y: _ys[j + _cornerY[k]],
+              value: values[k],
+            );
+        final missing = [
+          for (var k = 0; k < 4; k++)
+            if (!values[k].isFinite) k,
+        ];
+        if (missing.isNotEmpty) {
           endRun(i);
+          if (missing case [final k]) {
+            final (a, b, c) = ((k + 1) % 4, (k + 2) % 4, (k + 3) % 4);
+            addTriangle(
+              [corner(a), corner(b), corner(c)],
+              [
+                _edgeKey(corners[a], corners[b]),
+                _edgeKey(corners[b], corners[c]),
+                _diagonalKey(corners.first, k),
+              ],
+            );
+          }
           continue;
         }
         final low = _bandOf(values.reduce(math.min));
@@ -109,44 +157,19 @@ final class Contours {
           y: (_ys[j] + _ys[j + 1]) / 2,
           value: values.reduce((sum, value) => sum + value) / 4,
         );
-        _Vertex corner(int k) => (
-              x: _xs[i + _cornerX[k]],
-              y: _ys[j + _cornerY[k]],
-              value: values[k],
-            );
         // Around the cell, each triangle from a corner to the next one and
         // to the middle.
         for (var k = 0; k < 4; k++) {
           final next = (k + 1) % 4;
-          final triangle = [corner(k), corner(next), middle];
-          final triangleValues = [values[k], values[next], middle.value];
-          final low = _bandOf(triangleValues.reduce(math.min));
-          final high = _bandOf(triangleValues.reduce(math.max));
-          for (var band = low; band <= high; band++) {
-            var piece = triangle;
-            if (band > 0) piece = _clip(piece, levels[band - 1], above: true);
-            if (band < levels.length) {
-              piece = _clip(piece, levels[band], above: false);
-            }
-            if (piece.length >= 3) {
-              bands[band].add(
-                Float64List.fromList([
-                  for (final vertex in piece) ...[vertex.x, vertex.y],
-                ]),
-              );
-            }
-          }
           // The edges of the triangle, in the same order as its corners.
-          final edges = [
-            _edgeKey(corners[k], corners[next]),
-            _toMiddleKey(corners.first, next),
-            _toMiddleKey(corners.first, k),
-          ];
-          // A level is crossed when some corners are above it, and some
-          // not.
-          for (var level = low; level < high; level++) {
-            segments[level].add(_cut(triangleValues, edges, levels[level]));
-          }
+          addTriangle(
+            [corner(k), corner(next), middle],
+            [
+              _edgeKey(corners[k], corners[next]),
+              _toMiddleKey(corners.first, next),
+              _toMiddleKey(corners.first, k),
+            ],
+          );
         }
       }
       endRun(_columns - 1);
@@ -250,8 +273,29 @@ final class Contours {
   int _toMiddleKey(int bottomLeft, int k) =>
       _values.length * 2 + bottomLeft * 4 + k;
 
+  /// The diagonal of the cell whose bottom left corner is [bottomLeft], facing
+  /// its [missing] corner: after all the edges to a middle.
+  int _diagonalKey(int bottomLeft, int missing) =>
+      _values.length * 6 + bottomLeft * 4 + missing;
+
   /// Where the line of [level] crosses the edge of [key].
   (double, double) _crossing(int key, double level) {
+    if (key >= _values.length * 6) {
+      final (bottomLeft, missing) = (
+        (key - _values.length * 6) ~/ 4,
+        (key - _values.length * 6) % 4,
+      );
+      final (i, j) = (bottomLeft % _columns, bottomLeft ~/ _columns);
+      final corners = _cornersOf(i, j);
+      final (from, to) = ((missing + 1) % 4, (missing + 3) % 4);
+      final t = (level - _values[corners[from]]) /
+          (_values[corners[to]] - _values[corners[from]]);
+      double between(double a, double b) => a + (b - a) * t;
+      return (
+        between(_xs[i + _cornerX[from]], _xs[i + _cornerX[to]]),
+        between(_ys[j + _cornerY[from]], _ys[j + _cornerY[to]]),
+      );
+    }
     if (key >= _values.length * 2) {
       final (bottomLeft, k) = (
         (key - _values.length * 2) ~/ 4,

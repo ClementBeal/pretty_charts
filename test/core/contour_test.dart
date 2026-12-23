@@ -138,15 +138,40 @@ void main() {
     expect(bandArea(contours, 0), closeTo(0.5, 1e-9));
   });
 
-  test('leaves the cells around a missing value empty', () {
+  test('leaves the cells with several missing corners empty', () {
     final contours = contoursOf(
       markOf(
-        layer([0, 1, 2, 0, double.nan, 2, 0, 1, 2], levels: [0.5]),
+        layer(
+          [0, double.nan, 2, 0, double.nan, 2, 0, double.nan, 2],
+          levels: [0.5],
+        ),
       ),
     );
 
     expect(bandArea(contours, 0) + bandArea(contours, 1), 0);
     expect(contours.lines.single, isEmpty);
+  });
+
+  test('draws the values of a triangle up to its side', () {
+    // Growing along x, below the diagonal from (0, 2) to (2, 0).
+    const nan = double.nan;
+    final contours = contoursOf(
+      markOf(layer([0, 1, 2, 0, 1, nan, 0, nan, nan], levels: [0.5])),
+    );
+    final line = contours.lines.single;
+
+    expect(bandArea(contours, 0) + bandArea(contours, 1), closeTo(2, 1e-9));
+    // Left of x = 0.5, under the diagonal.
+    expect(bandArea(contours, 0), closeTo(0.875, 1e-9));
+    // One line, from the bottom to the diagonal.
+    expect(line.any((value) => value.isNaN), isFalse);
+    expect(
+      [for (var i = 0; i < line.length; i += 2) line[i]],
+      everyElement(closeTo(0.5, 1e-9)),
+    );
+    final heights = [for (var i = 1; i < line.length; i += 2) line[i]]..sort();
+    expect(heights.first, closeTo(0, 1e-9));
+    expect(heights.last, closeTo(1.5, 1e-9));
   });
 
   test('draws no regions when not filled, only lines', () {

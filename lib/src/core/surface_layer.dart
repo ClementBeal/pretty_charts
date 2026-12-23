@@ -48,12 +48,23 @@ import 'linear_scale.dart';
 /// the grid has as many points; else the old surface fades out as the new
 /// one fades in.
 final class SurfaceLayer extends ChartLayer {
+  /// [values] fill the grid row by row, [columns] per row.
+  ///
+  /// Its points are evenly spread over [x] and [y], unless [xs] and [ys]
+  /// place each of them, in the order of [values], for a surface over a
+  /// triangle or a disc. A row with fewer points repeats its last one.
+  ///
+  /// [colors] gives each point its own color instead of the one of its
+  /// height in [colorScale], to gray out a part of the surface.
   const SurfaceLayer({
     required super.key,
     required List<double> values,
     required int columns,
     required this.x,
     required this.y,
+    List<double>? xs,
+    List<double>? ys,
+    List<Color>? colors,
     this.colorScale = ColorScale.viridis,
     this.colorRange,
     this.meshColor,
@@ -66,6 +77,9 @@ final class SurfaceLayer extends ChartLayer {
     this.label,
   })  : _values = values,
         _columns = columns,
+        _xs = xs,
+        _ys = ys,
+        _colors = colors,
         _function = null,
         _resolution = 0;
 
@@ -89,10 +103,16 @@ final class SurfaceLayer extends ChartLayer {
   })  : _function = function,
         _resolution = resolution,
         _values = null,
+        _xs = null,
+        _ys = null,
+        _colors = null,
         _columns = 0;
 
   final List<double>? _values;
   final int _columns;
+  final List<double>? _xs;
+  final List<double>? _ys;
+  final List<Color>? _colors;
   final double Function(double x, double y)? _function;
   final int _resolution;
 
@@ -114,7 +134,7 @@ final class SurfaceLayer extends ChartLayer {
 
   /// The color of the lines along the rows and columns of the grid, or null
   /// for none. They show the shape of the surface where its colors do not
-  /// change much, at the cost of drawing each cell on its own.
+  /// change much.
   final Color? meshColor;
 
   /// In pixels.
@@ -196,6 +216,11 @@ final class SurfaceLayer extends ChartLayer {
       columns > 0 && values.length % columns == 0,
       'values must fill whole rows of columns values',
     );
+    assert(
+      [_xs, _ys, _colors]
+          .every((of) => (of?.length ?? values.length) == values.length),
+      'xs, ys and colors must have as many items as values',
+    );
     final range = colorRange ?? finiteRangeOf(values);
     Color colorOf(double value) => switch (range) {
           _ when !value.isFinite => const Color(0x00000000),
@@ -210,7 +235,9 @@ final class SurfaceLayer extends ChartLayer {
         columns: columns,
         x: x,
         y: y,
-        colors: [for (final value in values) colorOf(value)],
+        xs: _xs == null ? null : Float64List.fromList(_xs),
+        ys: _ys == null ? null : Float64List.fromList(_ys),
+        colors: _colors ?? [for (final value in values) colorOf(value)],
         meshColor: meshColor,
         meshWidth: meshWidth,
         levels: _levelsOf(values),

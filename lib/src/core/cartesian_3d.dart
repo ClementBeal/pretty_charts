@@ -22,6 +22,9 @@ final class Camera {
   /// how a [Cartesian] shows the same x and y.
   static const top = Camera(azimuth: -90, elevation: 90, perspective: 0);
 
+  /// From straight below the plot to straight above it.
+  static const anyElevation = (min: -90.0, max: 90.0);
+
   /// In degrees, where the camera is around the vertical z axis: from the x
   /// axis towards the y axis. At -90 it faces the plot from the side of the
   /// smallest y, with x growing to the right.
@@ -50,10 +53,21 @@ final class Camera {
       );
 
   /// This camera turned around the box by [azimuthDelta] degrees, and raised
-  /// by [elevationDelta] degrees, no further than straight above or below.
-  Camera orbited(double azimuthDelta, double elevationDelta) => Camera(
-        azimuth: _between(azimuth + azimuthDelta),
-        elevation: (elevation + elevationDelta).clamp(-90, 90),
+  /// by [elevationDelta] degrees, no further than [azimuthRange], all around
+  /// the box when null, and [elevationRange].
+  Camera orbited(
+    double azimuthDelta,
+    double elevationDelta, {
+    DataRange? azimuthRange,
+    DataRange elevationRange = anyElevation,
+  }) =>
+      Camera(
+        azimuth: azimuthRange == null
+            ? _between(azimuth + azimuthDelta)
+            : (azimuth + azimuthDelta)
+                .clamp(azimuthRange.min, azimuthRange.max),
+        elevation: (elevation + elevationDelta)
+            .clamp(elevationRange.min, elevationRange.max),
         zoom: zoom,
         perspective: perspective,
       );
@@ -119,6 +133,8 @@ final class Cartesian3D implements Coord3D {
     required this.z,
     this.camera = const Camera(),
     this.aspect = (x: 1.0, y: 1.0, z: 0.75),
+    this.azimuthRange,
+    this.elevationRange = Camera.anyElevation,
   }) : _flatness = 0;
 
   Cartesian3D._({
@@ -127,6 +143,8 @@ final class Cartesian3D implements Coord3D {
     required this.z,
     required this.camera,
     required this.aspect,
+    required this.azimuthRange,
+    required this.elevationRange,
     required double flatness,
   }) : _flatness = flatness;
 
@@ -139,6 +157,15 @@ final class Cartesian3D implements Coord3D {
   /// The proportions of the box. Its largest side matters only relative to
   /// the others: the box always fits the plot area.
   final BoxAspect aspect;
+
+  /// The azimuths dragging can turn the [camera] to, or null for all around
+  /// the box. The azimuth of [camera] is within it: a range going through
+  /// 180° goes on above it, or below -180°.
+  final DataRange? azimuthRange;
+
+  /// The elevations dragging can turn the [camera] to: from 0, it never goes
+  /// below the floor of the box.
+  final DataRange elevationRange;
 
   /// How much the box is flattened into the plot of a [Cartesian], with no
   /// height, x across the width of the plot area and y across its height,
@@ -155,6 +182,8 @@ final class Cartesian3D implements Coord3D {
         z: z,
         camera: camera,
         aspect: aspect,
+        azimuthRange: azimuthRange,
+        elevationRange: elevationRange,
         flatness: _flatness,
       );
 
@@ -256,6 +285,8 @@ final class Cartesian3D implements Coord3D {
         y: lerpDouble(aspect.y, other.aspect.y, progress)!,
         z: lerpDouble(aspect.z, other.aspect.z, progress)!,
       ),
+      azimuthRange: other.azimuthRange,
+      elevationRange: other.elevationRange,
       flatness: lerpDouble(_flatness, other._flatness, progress)!,
     );
   }
@@ -271,7 +302,12 @@ final class Cartesian3D implements Coord3D {
   Cartesian3D panned(Offset from, Offset to, Rect plotArea) {
     final drag = to - from;
     return withCamera(
-      camera.orbited(-drag.dx * _degreesPerPixel, drag.dy * _degreesPerPixel),
+      camera.orbited(
+        -drag.dx * _degreesPerPixel,
+        drag.dy * _degreesPerPixel,
+        azimuthRange: azimuthRange,
+        elevationRange: elevationRange,
+      ),
     );
   }
 
@@ -289,6 +325,8 @@ final class Cartesian3D implements Coord3D {
         z: z.fitToData(zRange),
         camera: camera,
         aspect: aspect,
+        azimuthRange: azimuthRange,
+        elevationRange: elevationRange,
         flatness: _flatness,
       );
 
@@ -306,10 +344,21 @@ final class Cartesian3D implements Coord3D {
       other.z == z &&
       other.camera == camera &&
       other.aspect == aspect &&
+      other.azimuthRange == azimuthRange &&
+      other.elevationRange == elevationRange &&
       other._flatness == _flatness;
 
   @override
-  int get hashCode => Object.hash(x, y, z, camera, aspect, _flatness);
+  int get hashCode => Object.hash(
+        x,
+        y,
+        z,
+        camera,
+        aspect,
+        azimuthRange,
+        elevationRange,
+        _flatness,
+      );
 
   @override
   String toString() => 'Cartesian3D(x: $x, y: $y, z: $z, camera: $camera)';
@@ -437,6 +486,8 @@ final class Cartesian3DMorph implements CoordMorph, Coord3D {
       z: cartesian3D.z,
       camera: Camera.top,
       aspect: cartesian3D.aspect,
+      azimuthRange: cartesian3D.azimuthRange,
+      elevationRange: cartesian3D.elevationRange,
       flatness: 1,
     );
     final on = seenFromAbove.lerpTo(cartesian3D, progress);

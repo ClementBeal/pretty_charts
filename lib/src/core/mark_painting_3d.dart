@@ -219,6 +219,8 @@ SurfaceMark _refine(SurfaceMark surface, int step) {
   final refinedColumns = (columns - 1) * step + 1;
   final refinedRows = (rows - 1) * step + 1;
   final values = Float64List(refinedColumns * refinedRows);
+  final xs = surface.xs == null ? null : Float64List(values.length);
+  final ys = surface.ys == null ? null : Float64List(values.length);
   final colors = List.filled(refinedColumns * refinedRows, surface.colors[0]);
   for (var row = 0; row < refinedRows; row++) {
     final baseRow = math.min(row ~/ step, rows - 2);
@@ -230,15 +232,15 @@ SurfaceMark _refine(SurfaceMark surface, int step) {
       final (a, b, c, d) =
           (corner, corner + 1, corner + columns, corner + columns + 1);
       final i = row * refinedColumns + column;
-      final (va, vb, vc, vd) = (
-        surface.values[a],
-        surface.values[b],
-        surface.values[c],
-        surface.values[d],
-      );
-      final bottom = va + (vb - va) * columnFraction;
-      final top = vc + (vd - vc) * columnFraction;
-      values[i] = bottom + (top - bottom) * rowFraction;
+      double blend(Float64List of) {
+        final bottom = of[a] + (of[b] - of[a]) * columnFraction;
+        final top = of[c] + (of[d] - of[c]) * columnFraction;
+        return bottom + (top - bottom) * rowFraction;
+      }
+
+      values[i] = blend(surface.values);
+      xs?[i] = blend(surface.xs!);
+      ys?[i] = blend(surface.ys!);
       colors[i] = Color.lerp(
         Color.lerp(surface.colors[a], surface.colors[b], columnFraction),
         Color.lerp(surface.colors[c], surface.colors[d], columnFraction),
@@ -252,6 +254,8 @@ SurfaceMark _refine(SurfaceMark surface, int step) {
     columns: refinedColumns,
     x: surface.x,
     y: surface.y,
+    xs: xs,
+    ys: ys,
     colors: colors,
     meshColor: surface.meshColor,
     meshWidth: surface.meshWidth,
@@ -357,11 +361,38 @@ final class _Projected {
       pixels[index * 2 + 1].isFinite &&
       depths[index].isFinite;
 
+  bool _same(int a, int b) =>
+      pixels[a * 2] == pixels[b * 2] &&
+      pixels[a * 2 + 1] == pixels[b * 2 + 1] &&
+      depths[a] == depths[b];
+
   Offset pixelAt(int index) => Offset(pixels[index * 2], pixels[index * 2 + 1]);
 
+  /// Whether [position] is in the rectangle around [corners].
+  bool surrounds(List<int> corners, Offset position) {
+    var (left, right) = (double.infinity, double.negativeInfinity);
+    var (top, bottom) = (double.infinity, double.negativeInfinity);
+    for (final i in corners) {
+      final (x, y) = (pixels[i * 2], pixels[i * 2 + 1]);
+      left = math.min(left, x);
+      right = math.max(right, x);
+      top = math.min(top, y);
+      bottom = math.max(bottom, y);
+    }
+    return position.dx >= left &&
+        position.dx <= right &&
+        position.dy >= top &&
+        position.dy <= bottom;
+  }
+
   /// The average depth of the cell whose bottom left corner is [corner], or
-  /// null when one of its corners has no value or no place.
+  /// null when one of its corners has no value or no place, or when its rows
+  /// repeat their point: it has no surface.
   double? cellDepth(int corner, int columns) {
+    if (_same(corner, corner + 1) &&
+        _same(corner + columns, corner + columns + 1)) {
+      return null;
+    }
     var depth = 0.0;
     for (final i in _cellCorners(corner, columns)) {
       if (!isFinite(i)) return null;
@@ -447,8 +478,8 @@ final class _Projected {
   /// The cells of [mark], each as four triangles around its middle, whose
   /// height and color are the mean of its corners, as in a contour plot.
   ///
-  /// The lines of its levels and of its mesh are drawn over each cell, before
-  /// the next one: a cell in front hides those of the cells behind.
+  /// The lines of its levels and of its mesh come after each cell, before the
+  /// next one: a cell in front hides those of the cells behind.
   void _paintCells(
     Canvas canvas,
     SurfaceMark mark,
@@ -458,104 +489,80 @@ final class _Projected {
     double opacity,
   ) {
     final columns = mark.columns;
-    final withMesh = mark.meshColor != null && mark.meshWidth > 0;
-    final linePaint = Paint()
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = mark.levelWidth
-      ..color = _faded(mark.levelColor, opacity);
-    final meshPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = mark.meshWidth
-      ..color = _faded(mark.meshColor ?? const Color(0x00000000), opacity);
-
-    // The triangles not drawn yet: those of the cells since the last lines.
-    final positions = Float32List((end - start) * 24);
-    final colors = Int32List((end - start) * 12);
-    var (drawn, written) = (0, 0);
-    void drawTriangles() {
-      if (written == drawn) return;
-      canvas.drawVertices(
-        Vertices.raw(
-          VertexMode.triangles,
-          Float32List.sublistView(positions, drawn * 2, written * 2),
-          colors: Int32List.sublistView(colors, drawn, written),
-        ),
-        BlendMode.dst,
-        Paint(),
-      );
-      drawn = written;
-    }
-
+    final meshColor = switch (mark.meshColor) {
+      final color? when mark.meshWidth > 0 => _faded(color, opacity).toARGB32(),
+      _ => null,
+    };
+    final levelColor = _faded(mark.levelColor, opacity).toARGB32();
+    final triangles = _Triangles(canvas);
     for (var k = start; k < end; k++) {
       final corner = items[k].index;
       final corners = _cellCorners(corner, columns);
       final shade = _shade(corners);
-      final middle = (
-        x: (pixels[corners[0] * 2] +
-                pixels[corners[1] * 2] +
-                pixels[corners[2] * 2] +
-                pixels[corners[3] * 2]) /
-            4,
-        y: (pixels[corners[0] * 2 + 1] +
-                pixels[corners[1] * 2 + 1] +
-                pixels[corners[2] * 2 + 1] +
-                pixels[corners[3] * 2 + 1]) /
-            4,
-      );
-      final middleColor = Color.lerp(
-        Color.lerp(mark.colors[corners[0]], mark.colors[corners[2]], 0.5),
-        Color.lerp(mark.colors[corners[1]], mark.colors[corners[3]], 0.5),
-        0.5,
-      )!;
-      int colorAt(Color color) =>
-          _faded(_shaded(color, shade), opacity).toARGB32();
-      for (var side = 0; side < 4; side++) {
-        final (from, to) = (corners[side], corners[(side + 1) % 4]);
-        positions
-          ..[written * 2] = pixels[from * 2]
-          ..[written * 2 + 1] = pixels[from * 2 + 1]
-          ..[written * 2 + 2] = pixels[to * 2]
-          ..[written * 2 + 3] = pixels[to * 2 + 1]
-          ..[written * 2 + 4] = middle.x
-          ..[written * 2 + 5] = middle.y;
-        colors
-          ..[written] = colorAt(mark.colors[from])
-          ..[written + 1] = colorAt(mark.colors[to])
-          ..[written + 2] = colorAt(middleColor);
-        written += 3;
+      var (middleX, middleY) = (0.0, 0.0);
+      for (final i in corners) {
+        middleX += pixels[i * 2] / 4;
+        middleY += pixels[i * 2 + 1] / 4;
       }
-
-      final levelLines = _levelLines(mark, corners, middle);
-      final meshLines = withMesh ? _meshLines(corner, columns) : null;
-      if (levelLines == null && meshLines == null) continue;
-      drawTriangles();
-      if (meshLines != null) canvas.drawPath(meshLines, meshPaint);
-      if (levelLines != null) {
-        canvas.drawRawPoints(PointMode.lines, levelLines, linePaint);
+      final middleColor = _mean(
+        _argb[corners[0]],
+        _argb[corners[1]],
+        _argb[corners[2]],
+        _argb[corners[3]],
+      );
+      triangles.reserve(5);
+      final middle = triangles.addVertex(
+        middleX,
+        middleY,
+        _lit(middleColor, shade, opacity),
+      );
+      for (var side = 0; side < 4; side++) {
+        final i = corners[side];
+        triangles
+          ..addVertex(
+            pixels[i * 2],
+            pixels[i * 2 + 1],
+            _lit(_argb[i], shade, opacity),
+          )
+          ..addTriangle(middle, middle + 1 + side, middle + 1 + (side + 1) % 4);
+      }
+      if (meshColor != null) {
+        _addMeshLines(triangles, corner, corners, mark, meshColor);
+      }
+      if (mark.levels.isNotEmpty) {
+        _addLevelLines(
+          triangles,
+          mark,
+          corners,
+          (x: middleX, y: middleY),
+          levelColor,
+        );
       }
     }
-    drawTriangles();
+    triangles.draw();
   }
 
-  /// Where the levels of [mark] cross the cell with [corners], as segments:
-  /// `x0, y0, x1, y1` for each, in pixels. Null when none does.
+  /// The colors of the points of a surface.
+  late final Int32List _argb = Int32List.fromList([
+    for (final color in (mark as SurfaceMark).colors) color.toARGB32(),
+  ]);
+
+  /// Where the levels of [mark] cross the cell with [corners].
   ///
   /// Within each of the four triangles of the cell, the height changes
   /// linearly: a level crosses it along a straight segment.
-  Float32List? _levelLines(
+  void _addLevelLines(
+    _Triangles triangles,
     SurfaceMark mark,
     List<int> corners,
     ({double x, double y}) middle,
+    int color,
   ) {
-    final levels = mark.levels;
-    if (levels.isEmpty) return null;
     final values = [for (final i in corners) mark.values[i]];
     final low = values.reduce(math.min);
     final high = values.reduce(math.max);
     final middleValue = values.reduce((a, b) => a + b) / 4;
-    List<double>? segments;
-    for (final level in levels) {
+    for (final level in mark.levels) {
       if (level < low || level > high) continue;
       for (var side = 0; side < 4; side++) {
         final (from, to) = (corners[side], corners[(side + 1) % 4]);
@@ -578,36 +585,42 @@ final class _Projected {
             ..add(a.x + (b.x - a.x) * t)
             ..add(a.y + (b.y - a.y) * t);
         }
-        if (crossings.length == 4) (segments ??= []).addAll(crossings);
+        if (crossings case [final x0, final y0, final x1, final y1]) {
+          triangles.addLine(x0, y0, x1, y1, mark.levelWidth, color);
+        }
       }
     }
-    return segments == null ? null : Float32List.fromList(segments);
   }
 
   /// The edges of the cell whose bottom left corner is [corner] that lie on
-  /// the rows and columns of the grid the surface was given, or null when
-  /// none does.
-  Path? _meshLines(int corner, int columns) {
-    final (row, column) = (corner ~/ columns, corner % columns);
-    final corners = _cellCorners(corner, columns);
-    final step = meshStep;
-    // Bottom, right, top, left: each edge, and whether it is on the mesh.
-    final onMesh = [
-      row % step == 0,
-      (column + 1) % step == 0,
-      (row + 1) % step == 0,
-      column % step == 0,
-    ];
-    if (!onMesh.contains(true)) return null;
-    final path = Path();
+  /// the rows and columns of the grid the surface was given.
+  void _addMeshLines(
+    _Triangles triangles,
+    int corner,
+    List<int> corners,
+    SurfaceMark mark,
+    int color,
+  ) {
+    final (row, column) = (corner ~/ mark.columns, corner % mark.columns);
     for (var side = 0; side < 4; side++) {
-      if (!onMesh[side]) continue;
+      // Bottom, right, top, left.
+      final line = switch (side) {
+        0 => row,
+        1 => column + 1,
+        2 => row + 1,
+        _ => column,
+      };
+      if (line % meshStep != 0) continue;
       final (from, to) = (corners[side], corners[(side + 1) % 4]);
-      path
-        ..moveTo(pixels[from * 2], pixels[from * 2 + 1])
-        ..lineTo(pixels[to * 2], pixels[to * 2 + 1]);
+      triangles.addLine(
+        pixels[from * 2],
+        pixels[from * 2 + 1],
+        pixels[to * 2],
+        pixels[to * 2 + 1],
+        mark.meshWidth,
+        color,
+      );
     }
-    return path;
   }
 
   /// How lit the cell with [corners] is, from -1 (in its own shadow) to
@@ -642,10 +655,134 @@ const _lightX = -0.35;
 const _lightY = 0.5;
 final _lightZ = math.sqrt(1 - _lightX * _lightX - _lightY * _lightY);
 
-/// [color] lit by [shade]: lighter facing the light, darker away from it.
-Color _shaded(Color color, double shade) => shade >= 0
-    ? Color.lerp(color, const Color(0xFFFFFFFF), shade * 0.8)!
-    : Color.lerp(color, const Color(0xFF000000), -shade * 0.6)!;
+/// [argb] lit by [shade], lighter facing the light and darker away from it,
+/// then faded.
+int _lit(int argb, double shade, double opacity) {
+  final toWhite = shade >= 0;
+  final amount = toWhite ? shade * 0.8 : -shade * 0.6;
+  int blend(int shift, int target) {
+    final channel = (argb >> shift) & 0xFF;
+    return (channel + (target - channel) * amount).round();
+  }
+
+  final target = toWhite ? 0xFF : 0;
+  return ((blend(24, 0xFF) * opacity).round() << 24) |
+      (blend(16, target) << 16) |
+      (blend(8, target) << 8) |
+      blend(0, target);
+}
+
+/// The mean of four colors.
+int _mean(int a, int b, int c, int d) {
+  int channel(int shift) =>
+      ((((a >> shift) & 0xFF) +
+              ((b >> shift) & 0xFF) +
+              ((c >> shift) & 0xFF) +
+              ((d >> shift) & 0xFF) +
+              2) >>
+          2) <<
+      shift;
+  return channel(24) | channel(16) | channel(8) | channel(0);
+}
+
+/// Triangles, and lines made of triangles, drawn over each other in the order
+/// they are added, in as few calls as possible: a surface has thousands.
+final class _Triangles {
+  _Triangles(this._canvas);
+
+  final Canvas _canvas;
+
+  /// As many as 16-bit indices reach.
+  static const _maxVertices = 65536;
+
+  var _positions = Float32List(1024);
+  var _colors = Int32List(512);
+  var _indices = Uint16List(1024);
+  var _vertexCount = 0;
+  var _indexCount = 0;
+
+  /// Makes room for [count] vertices drawn in the same call.
+  void reserve(int count) {
+    if (_vertexCount + count > _maxVertices) draw();
+    if (_vertexCount + count > _colors.length) {
+      _colors = Int32List(_colors.length * 2)..setAll(0, _colors);
+      _positions = Float32List(_positions.length * 2)..setAll(0, _positions);
+    }
+  }
+
+  /// Its index, for [addTriangle].
+  int addVertex(double x, double y, int color) {
+    _positions
+      ..[_vertexCount * 2] = x
+      ..[_vertexCount * 2 + 1] = y;
+    _colors[_vertexCount] = color;
+    return _vertexCount++;
+  }
+
+  void addTriangle(int a, int b, int c) {
+    if (_indexCount + 3 > _indices.length) {
+      _indices = Uint16List(_indices.length * 2)..setAll(0, _indices);
+    }
+    _indices
+      ..[_indexCount] = a
+      ..[_indexCount + 1] = b
+      ..[_indexCount + 2] = c;
+    _indexCount += 3;
+  }
+
+  /// A line [width] pixels wide, that fades out over a pixel along its sides:
+  /// the edges of triangles may not be smoothed.
+  void addLine(
+    double x0,
+    double y0,
+    double x1,
+    double y1,
+    double width,
+    int color,
+  ) {
+    final (dx, dy) = (x1 - x0, y1 - y0);
+    final length = math.sqrt(dx * dx + dy * dy);
+    if (length == 0) return;
+    final (acrossX, acrossY) = (-dy / length, dx / length);
+    final solid = math.max(0.0, (width - 1) / 2);
+    final faded = (width + 1) / 2;
+    // Thinner than the pixel it fades over, it is as much lighter.
+    final alpha = ((color >> 24) & 0xFF) * width / (solid + faded);
+    final rgb = color & 0xFFFFFF;
+    final inside = (math.min(255, alpha.round()) << 24) | rgb;
+    reserve(8);
+    final first = _vertexCount;
+    void addSide(double offset, int color) {
+      final (shiftX, shiftY) = (acrossX * offset, acrossY * offset);
+      addVertex(x0 + shiftX, y0 + shiftY, color);
+      addVertex(x1 + shiftX, y1 + shiftY, color);
+    }
+
+    addSide(-faded, rgb);
+    addSide(-solid, inside);
+    addSide(solid, inside);
+    addSide(faded, rgb);
+    for (var strip = first; strip < first + 6; strip += 2) {
+      if (solid == 0 && strip == first + 2) continue;
+      addTriangle(strip, strip + 1, strip + 2);
+      addTriangle(strip + 1, strip + 2, strip + 3);
+    }
+  }
+
+  void draw() {
+    if (_indexCount == 0) return;
+    final vertices = Vertices.raw(
+      VertexMode.triangles,
+      Float32List.sublistView(_positions, 0, _vertexCount * 2),
+      colors: Int32List.sublistView(_colors, 0, _vertexCount),
+      indices: Uint16List.sublistView(_indices, 0, _indexCount),
+    );
+    _canvas.drawVertices(vertices, BlendMode.dst, Paint());
+    vertices.dispose();
+    _vertexCount = 0;
+    _indexCount = 0;
+  }
+}
 
 Color _faded(Color color, double opacity) =>
     opacity >= 1 ? color : color.withValues(alpha: color.a * opacity);
@@ -657,15 +794,11 @@ List<int> _cellCorners(int corner, int columns) =>
 
 /// The x, y and z of each point of the grid of [mark], interleaved.
 Float64List _surfacePoints(SurfaceMark mark) {
-  final (columns, rows) = (mark.columns, mark.rows);
-  final points = Float64List(columns * rows * 3);
-  for (var row = 0; row < rows; row++) {
-    for (var column = 0; column < columns; column++) {
-      final i = row * columns + column;
-      points[i * 3] = mark.xAt(column);
-      points[i * 3 + 1] = mark.yAt(row);
-      points[i * 3 + 2] = mark.values[i];
-    }
+  final points = Float64List(mark.values.length * 3);
+  for (var i = 0; i < mark.values.length; i++) {
+    points[i * 3] = mark.xAt(i);
+    points[i * 3 + 1] = mark.yAt(i);
+    points[i * 3 + 2] = mark.values[i];
   }
   return points;
 }
@@ -743,6 +876,7 @@ ChartHit? hitTest3DMarks(
               continue;
             }
             final corners = _cellCorners(corner, columns);
+            if (!projected.surrounds(corners, position)) continue;
             final path = Path()
               ..addPolygon(
                   [for (final i in corners) projected.pixelAt(i)], true);
@@ -758,8 +892,8 @@ ChartHit? hitTest3DMarks(
               ChartHit(
                 mark: mark,
                 index: closest,
-                x: mark.xAt(closest % columns),
-                y: mark.yAt(closest ~/ columns),
+                x: mark.xAt(closest),
+                y: mark.yAt(closest),
                 z: values[closest],
               ),
               depth,

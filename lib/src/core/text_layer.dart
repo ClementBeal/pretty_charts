@@ -7,7 +7,8 @@ import 'xy_layer.dart';
 /// points.
 ///
 /// The texts come as three lists, or as [items] of any type: see [XYLayer].
-/// Where texts would cover one another, the later ones are left out.
+/// Where texts would cover one another, the later ones are left out, unless
+/// [keepAll].
 ///
 /// ```dart
 /// TextLayer.from(soilClasses, key: 'names', x: (c) => c.middle.silt,
@@ -27,6 +28,8 @@ final class TextLayer<T> extends XYLayer<T> {
     required this.color,
     this.fontSize = 12,
     this.offset = Offset.zero,
+    this.keepAll = false,
+    this.anchor = TextAnchor.center,
   })  : _texts = text,
         _textOf = null;
 
@@ -39,6 +42,8 @@ final class TextLayer<T> extends XYLayer<T> {
     required this.color,
     this.fontSize = 12,
     this.offset = Offset.zero,
+    this.keepAll = false,
+    this.anchor = TextAnchor.center,
   })  : _textOf = text,
         _texts = null,
         super.from();
@@ -54,6 +59,13 @@ final class TextLayer<T> extends XYLayer<T> {
   /// Moves every text by this many pixels from its position: `Offset(0,
   /// -12)` writes it above its point.
   final Offset offset;
+
+  /// Paints every text, even where it covers another one.
+  final bool keepAll;
+
+  /// Where each text stands along x from its position: centered on it, or
+  /// just after it, or just before it.
+  final TextAnchor anchor;
 
   String textAt(int index) => switch (items) {
         final items? => _textOf!(items[index]),
@@ -74,6 +86,8 @@ final class TextLayer<T> extends XYLayer<T> {
         color: color,
         fontSize: fontSize,
         offset: offset,
+        keepAll: keepAll,
+        anchor: anchor,
       ),
     ];
   }

@@ -61,7 +61,10 @@ Column(children: [
 - **Every change is animated**: new data, new scales, another coord, the
   marks move to their new place.
 - With `interactive`, drag to pan, pinch or scroll to zoom, double-tap to go
-  back. In a `Cartesian3D`, dragging turns the camera around the box. With `tooltipBuilder` and `onSelected`, hover or tap the data.
+  back. In a `Cartesian3D`, dragging turns the camera around the box, within
+  `azimuthRange` and `elevationRange`. With `zoomable: false`, scrolling is
+  left to the page. With `tooltipBuilder`, `onHovered` and `onSelected`, hover
+  or tap the data.
 
 ## Available charts
 
@@ -100,4 +103,5 @@ Texts can be written at data points with a `TextLayer`. A `ColorBar` shows
 what the colors of a contour plot, a surface, binned points or arrows
 stand for. In a
 `Cartesian3D`, 3D scatters and lines can cast their shadows on the walls of
-the box.
+the box. A `SurfaceLayer` covers a rectangle, or with `xs` and `ys` any shape
+its points draw: a triangle, a disc.

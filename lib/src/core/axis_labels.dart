@@ -8,7 +8,8 @@ import 'core.dart';
 /// Writes a tick value as a label, e.g. `(month) => months[month.round()]`.
 typedef TickFormat = String Function(double tick);
 
-/// The colors of what surrounds the data: axes, grid and tooltip. Pass it to
+/// The colors of what surrounds the data: axes, grid and tooltip, and the font
+/// of all the texts. Pass it to
 /// [Chart.theme] and [ColorBar.theme]; the dark one suits a dark background.
 @immutable
 class ChartTheme {
@@ -17,6 +18,7 @@ class ChartTheme {
     required this.grid,
     required this.tooltipBackground,
     required this.tooltipText,
+    this.fontFamily,
   });
 
   static const light = ChartTheme(
@@ -38,17 +40,21 @@ class ChartTheme {
   final Color tooltipBackground;
   final Color tooltipText;
 
+  /// The font of the texts painted in the chart, or null for the default one
+  /// of the platform. The tooltip, made of widgets, has the font of the app.
+  final String? fontFamily;
+
   /// The theme of the chart being painted. The axes read it while a chart
   /// paints: painting is synchronous, so the previous theme comes back
   /// right after.
   static ChartTheme current = light;
 
   /// Calls [paint] with [theme] as the [current] one.
-  static void paintWith(ChartTheme theme, void Function() paint) {
+  static T paintWith<T>(ChartTheme theme, T Function() paint) {
     final previous = current;
     current = theme;
     try {
-      paint();
+      return paint();
     } finally {
       current = previous;
     }
@@ -60,10 +66,12 @@ class ChartTheme {
       other.axis == axis &&
       other.grid == grid &&
       other.tooltipBackground == tooltipBackground &&
-      other.tooltipText == tooltipText;
+      other.tooltipText == tooltipText &&
+      other.fontFamily == fontFamily;
 
   @override
-  int get hashCode => Object.hash(axis, grid, tooltipBackground, tooltipText);
+  int get hashCode =>
+      Object.hash(axis, grid, tooltipBackground, tooltipText, fontFamily);
 }
 
 Color get axisColor => ChartTheme.current.axis;
@@ -89,7 +97,10 @@ List<TextPainter> layoutLabels(
     ];
 
 TextPainter layoutText(String text, TextStyle style) => TextPainter(
-      text: TextSpan(text: text, style: style),
+      text: TextSpan(
+        text: text,
+        style: style.copyWith(fontFamily: ChartTheme.current.fontFamily),
+      ),
       textDirection: TextDirection.ltr,
     )..layout();
 

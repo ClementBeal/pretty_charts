@@ -33,11 +33,17 @@ class ColorBar extends StatelessWidget {
     required this.colors,
     this.width = 280,
     this.format,
+    this.theme = ChartTheme.light,
   }) : _blends = false;
 
   /// The colors and levels of [layer].
-  ColorBar.of(ContourLayer layer, {super.key, this.width = 280, this.format})
-      : range = layer.valueRange ?? (min: 0, max: 1),
+  ColorBar.of(
+    ContourLayer layer, {
+    super.key,
+    this.width = 280,
+    this.format,
+    this.theme = ChartTheme.light,
+  })  : range = layer.valueRange ?? (min: 0, max: 1),
         levels = layer.contourLevels,
         colors = layer.bandColors,
         _blends = false;
@@ -52,6 +58,7 @@ class ColorBar extends StatelessWidget {
     int tickCount = 5,
     this.width = 280,
     this.format,
+    this.theme = ChartTheme.light,
   })  : levels = _ticksWithin(range, tickCount),
         colors = colorScale.colors,
         _blends = true;
@@ -63,6 +70,7 @@ class ColorBar extends StatelessWidget {
     int tickCount = 5,
     double width = 280,
     TickFormat? format,
+    ChartTheme theme = ChartTheme.light,
   }) : this.blend(
           key: key,
           range: layer.colorRange ?? layer.valueRange ?? (min: 0, max: 1),
@@ -70,6 +78,7 @@ class ColorBar extends StatelessWidget {
           tickCount: tickCount,
           width: width,
           format: format,
+          theme: theme,
         );
 
   static List<double> _ticksWithin(DataRange range, int count) => [
@@ -98,17 +107,23 @@ class ColorBar extends StatelessWidget {
   /// Writes a level; like the ticks of an axis when null.
   final TickFormat? format;
 
+  /// The color and the font of the values under the bar.
+  final ChartTheme theme;
+
   static const _barHeight = 12.0;
   static const _gap = 4.0;
 
   @override
   Widget build(BuildContext context) {
-    final line = layoutText('0', axisLabelStyle);
+    final line = ChartTheme.paintWith(
+      theme,
+      () => layoutText('0', axisLabelStyle),
+    );
     final height = _barHeight + _gap + line.height;
     line.dispose();
     return CustomPaint(
       size: Size(width, height),
-      painter: _ColorBarPainter(range, levels, colors, format, _blends),
+      painter: _ColorBarPainter(range, levels, colors, format, _blends, theme),
     );
   }
 }
@@ -120,6 +135,7 @@ class _ColorBarPainter extends CustomPainter {
     this.colors,
     this.format,
     this.blends,
+    this.theme,
   );
 
   final DataRange range;
@@ -127,9 +143,13 @@ class _ColorBarPainter extends CustomPainter {
   final List<Color> colors;
   final TickFormat? format;
   final bool blends;
+  final ChartTheme theme;
 
   @override
-  void paint(Canvas canvas, Size size) {
+  void paint(Canvas canvas, Size size) =>
+      ChartTheme.paintWith(theme, () => _paint(canvas, size));
+
+  void _paint(Canvas canvas, Size size) {
     final span = range.max - range.min;
     double at(double value) =>
         span == 0 ? size.width / 2 : (value - range.min) / span * size.width;
@@ -174,5 +194,6 @@ class _ColorBarPainter extends CustomPainter {
       !listEquals(oldDelegate.levels, levels) ||
       !listEquals(oldDelegate.colors, colors) ||
       oldDelegate.format != format ||
-      oldDelegate.blends != blends;
+      oldDelegate.blends != blends ||
+      oldDelegate.theme != theme;
 }

@@ -182,6 +182,17 @@ void main() {
       expect(find.byType(Chart), paintsPointAtScreenY(0));
     });
 
+    testWidgets('goes on when built again with the same data', (tester) async {
+      await tester.pumpWidget(scatterAt(0));
+      await tester.pumpWidget(scatterAt(10));
+      await tester.pump(const Duration(milliseconds: 200));
+
+      await tester.pumpWidget(scatterAt(10));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(Chart), paintsPointAtScreenY(25));
+    });
+
     testWidgets('animates a change of axis range', (tester) async {
       Widget pointAtYTenWithYUpTo(double yMax) => Directionality(
             textDirection: TextDirection.ltr,

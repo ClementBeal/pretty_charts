@@ -14,6 +14,7 @@ void main() {
     ValueChanged<ChartHit?>? onHovered,
     ValueChanged<ChartHit?>? onSelected,
     bool interactive = false,
+    double pointY = 5,
   }) =>
       Directionality(
         textDirection: TextDirection.ltr,
@@ -27,9 +28,20 @@ void main() {
                 x: LinearScale(0, 10),
                 y: LinearScale(0, 10),
               ),
-              layers: const [
-                ScatterLayer(key: 'points', x: [5], y: [5], color: red),
-                BarLayer(key: 'bars', x: [8], y: [5], width: 2, color: red),
+              layers: [
+                ScatterLayer(
+                  key: 'points',
+                  x: const [5],
+                  y: [pointY],
+                  color: red,
+                ),
+                const BarLayer(
+                  key: 'bars',
+                  x: [8],
+                  y: [5],
+                  width: 2,
+                  color: red,
+                ),
               ],
               tooltipBuilder: (context, hit) =>
                   Text('${hit.layerKey} #${hit.index}: ${hit.x}, ${hit.y}'),
@@ -57,6 +69,24 @@ void main() {
     await mouse.moveTo(const Offset(150, 90));
     await tester.pump();
     expect(find.text('bars #0: 8.0, 5.0'), findsOneWidget);
+
+    await mouse.removePointer();
+  });
+
+  testWidgets('keeps the tooltip when built again, unless the data changed',
+      (tester) async {
+    await tester.pumpWidget(chart());
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(100, 50));
+    await mouse.moveTo(const Offset(101, 50));
+    await tester.pump();
+
+    await tester.pumpWidget(chart());
+    expect(find.text('points #0: 5.0, 5.0'), findsOneWidget);
+
+    await tester.pumpWidget(chart(pointY: 9));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('points'), findsNothing);
 
     await mouse.removePointer();
   });

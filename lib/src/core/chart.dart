@@ -11,6 +11,7 @@ import 'cartesian.dart';
 import 'cartesian_3d.dart';
 import 'chart_controller.dart';
 import 'core.dart';
+import 'mark_equality.dart';
 import 'mark_painting.dart';
 import 'mark_painting_3d.dart';
 import 'marks_transition.dart';
@@ -163,8 +164,12 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
         widget.controller != oldWidget.controller) {
       _animateCoordChange = true;
     }
-    // The data may have changed: the item may not be there anymore.
-    _pointed = null;
+    if (_pointed case final pointed?) {
+      final hit = widget.coord == oldWidget.coord
+          ? _renderChart?.hitAfter(widget.layers, pointed.hit)
+          : null;
+      _pointed = hit == null ? null : (hit: hit, pixel: pointed.pixel);
+    }
 
     if (widget.controller != oldWidget.controller) {
       (oldWidget.controller ?? _ownController)?.removeListener(_onViewChanged);
@@ -310,7 +315,6 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
       layers: widget.layers,
       animation: _animation,
       curve: widget.transition.curve,
-      highlight: pointed?.hit,
       theme: widget.theme,
       plotAspectRatio: widget.plotAspectRatio,
     );
@@ -318,11 +322,24 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     final pointsAtData = tooltipBuilder != null ||
         widget.onHovered != null ||
         widget.onSelected != null;
-    if (tooltipBuilder != null) {
+    if (pointsAtData) {
       chart = Stack(
         children: [
           chart,
-          if (pointed != null)
+          // On its own, so that pointing at the data does not paint all of it
+          // again.
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _HighlightPainter(
+                  pointed == null ? null : _renderChart,
+                  pointed?.hit,
+                  _animation,
+                ),
+              ),
+            ),
+          ),
+          if (tooltipBuilder != null && pointed != null)
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomSingleChildLayout(
@@ -400,6 +417,24 @@ class _ChartState extends State<Chart> with SingleTickerProviderStateMixin {
     }
     return chart;
   }
+}
+
+/// The outline around the data item under the pointer, over [chart].
+class _HighlightPainter extends CustomPainter {
+  _HighlightPainter(this.chart, this.hit, Listenable animation)
+      : super(repaint: animation);
+
+  final RenderChart? chart;
+  final ChartHit? hit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (hit case final hit?) chart?.paintHighlightOf(hit, canvas);
+  }
+
+  /// The chart may have moved the item: it zooms without another [hit].
+  @override
+  bool shouldRepaint(_HighlightPainter old) => hit != null || old.hit != null;
 }
 
 /// The two lines of the crosshair, across the plot area, through [position].
@@ -493,7 +528,6 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
     required this.layers,
     required this.animation,
     required this.curve,
-    required this.highlight,
     required this.theme,
     required this.plotAspectRatio,
   });
@@ -506,7 +540,6 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
   final List<ChartLayer> layers;
   final AnimationController animation;
   final Curve curve;
-  final ChartHit? highlight;
 
   @override
   RenderChart createRenderObject(BuildContext context) => RenderChart(
@@ -515,20 +548,17 @@ class _ChartRenderObjectWidget extends LeafRenderObjectWidget {
         layers: layers,
         animation: animation,
         curve: curve,
-      )
-        ..highlight = highlight
-        ..theme = theme
-        ..plotAspectRatio = plotAspectRatio;
+        theme: theme,
+      )..plotAspectRatio = plotAspectRatio;
 
   @override
   void updateRenderObject(BuildContext context, RenderChart renderObject) {
     renderObject
+      ..theme = theme
       ..setCoord(coord, animate: animateCoordChange)
       ..axes = axes
       ..curve = curve
       ..layers = layers
-      ..highlight = highlight
-      ..theme = theme
       ..plotAspectRatio = plotAspectRatio;
   }
 }
@@ -550,7 +580,9 @@ class RenderChart extends RenderBox {
     required List<ChartLayer> layers,
     required AnimationController animation,
     required Curve curve,
+    ChartTheme theme = ChartTheme.light,
   })  : _coordAsGiven = coord,
+        _theme = theme,
         _axes = axes,
         _layers = layers,
         _animation = animation,
@@ -588,21 +620,48 @@ class RenderChart extends RenderBox {
     markNeedsLayout();
   }
 
-  ChartTheme _theme = ChartTheme.light;
+  ChartTheme _theme;
   set theme(ChartTheme value) {
     if (value == _theme) return;
     _theme = value;
-    markNeedsPaint();
+    // Another font takes another room.
+    _marginsTo = _measureAxes(_coord);
+    _marginsFrom = _marginsTo;
+    markNeedsLayout();
   }
 
-  ChartHit? _highlight;
-
-  /// The data item to show above the others, or null.
-  set highlight(ChartHit? value) {
-    if (value == _highlight) return;
-    _highlight = value;
-    markNeedsPaint();
+  /// Shows the data item [hit] above the others, on a canvas over the chart.
+  void paintHighlightOf(ChartHit hit, Canvas canvas) {
+    if (_plotArea.isEmpty) return;
+    final coord = coordOnScreen;
+    canvas
+      ..save()
+      ..clipRect(coord is Coord3D ? Offset.zero & size : _plotArea);
+    if (coord.clip(_plotArea) case final clip?) canvas.clipPath(clip);
+    paintHighlight(canvas, hit, coord, _plotArea);
+    canvas.restore();
   }
+
+  /// [hit] once the chart shows [layers], or null when their data is not the
+  /// data on screen: the item may not be there anymore.
+  ChartHit? hitAfter(List<ChartLayer> layers, ChartHit hit) {
+    if (listEquals(layers, _layers)) return hit;
+    if (!sameMarks(_buildMarks(layers), _targetMarks)) return null;
+    return ChartHit(
+      mark: hit.mark,
+      index: hit.index,
+      x: hit.x,
+      y: hit.y,
+      z: hit.z,
+      item: _itemIn(layers, hit.mark, hit.index),
+    );
+  }
+
+  static Object? _itemIn(List<ChartLayer> layers, Mark mark, int index) =>
+      layers
+          .map((layer) => layer.itemOfMark(mark.key, index))
+          .nonNulls
+          .firstOrNull;
 
   /// About a fingertip: how far from a point the pointer can be to reach it.
   static const _hitRadius = 24.0;
@@ -639,10 +698,7 @@ class RenderChart extends RenderBox {
       x: hit.x,
       y: hit.y,
       z: hit.z,
-      item: _layers
-          .map((layer) => layer.itemOfMark(hit.mark.key, hit.index))
-          .nonNulls
-          .firstOrNull,
+      item: _itemIn(_layers, hit.mark, hit.index),
     );
   }
 
@@ -740,7 +796,10 @@ class RenderChart extends RenderBox {
   }
 
   /// Room the axes need around the plot area in [coord].
-  EdgeInsets _measureAxes(Coord coord) {
+  EdgeInsets _measureAxes(Coord coord) =>
+      ChartTheme.paintWith(_theme, () => _measureAxesOf(coord));
+
+  EdgeInsets _measureAxesOf(Coord coord) {
     var margins = EdgeInsets.zero;
     for (final axis in _axes) {
       final needed = axis.measure(coord);
@@ -792,6 +851,8 @@ class RenderChart extends RenderBox {
     _seriesOf = {..._seriesOfLayers(_layers), ..._seriesOfLayers(value)};
     _layers = value;
     final marks = _buildMarks(value);
+    // The page around the chart was built again, from the same data.
+    if (sameMarks(marks, _targetMarks)) return;
     // New data may change the automatic scales.
     _startTransition(coord: _fitToMarks(_coordAsGiven, marks), marks: marks);
     markNeedsLayout();
@@ -829,6 +890,10 @@ class RenderChart extends RenderBox {
 
   @override
   bool get sizedByParent => true;
+
+  /// What changes around the chart does not paint it again.
+  @override
+  bool get isRepaintBoundary => true;
 
   @override
   Size computeDryLayout(BoxConstraints constraints) {
@@ -933,9 +998,6 @@ class RenderChart extends RenderBox {
       coord,
       plotArea,
     );
-    if (_highlight case final hit?) {
-      paintHighlight(canvas, hit, coord, plotArea);
-    }
     canvas.restore();
 
     for (final axis in _axes) {

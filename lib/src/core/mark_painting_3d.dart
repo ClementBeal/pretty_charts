@@ -13,9 +13,10 @@ import 'core.dart';
 ///
 /// Each point, each piece of a line and each cell of a surface is drawn at
 /// its average depth, as a painter would. Lines are cut into pieces a few
-/// pixels long, and surfaces crossed by other marks into cells as small, so
-/// that a line going through a surface disappears about where it goes under.
-/// A point is drawn whole, in front of or behind what it touches.
+/// pixels long, and the cells of a surface that share their place on screen
+/// with another mark into cells as small, so that a line going through a
+/// surface disappears about where it goes under. A point is drawn whole, in
+/// front of or behind what it touches.
 void paint3DMarks(
   Canvas canvas,
   List<Mark3D> marks,
@@ -37,11 +38,6 @@ void paint3DMarks(
             coord,
             plotArea,
           ),
-        // Alone, a surface needs no smaller cells: they would only slow it
-        // down.
-        (final SurfaceMark surface, final Coord3D coord)
-            when marks.length > 1 =>
-          _Projected.refined(surface, coord, plotArea),
         _ => _Projected.of(mark, coord, plotArea),
       },
   ];
@@ -49,7 +45,8 @@ void paint3DMarks(
   // The items of every mark, as (mark, item, depth), sorted from the
   // farthest.
   final items = <_Item>[];
-  for (final (m, mark) in projected.indexed) {
+  for (var m = 0; m < marks.length; m++) {
+    final mark = projected[m];
     switch (mark.mark) {
       case Points3DMark():
         for (var i = 0; i < mark.count; i++) {
@@ -61,12 +58,46 @@ void paint3DMarks(
             items.add(_Item(m, i, (mark.depths[i] + mark.depths[i + 1]) / 2));
           }
         }
-      case SurfaceMark(:final columns, :final rows):
-        for (var row = 0; row + 1 < rows; row++) {
+      case final SurfaceMark surface:
+        final columns = surface.columns;
+        void addCell(int m, int corner, int columns) {
+          if (projected[m].cellDepth(corner, columns) case final depth?) {
+            items.add(_Item(m, corner, depth));
+          }
+        }
+
+        // Alone, a surface needs no smaller cells: they would only slow it
+        // down.
+        final others = marks.length > 1 && coord is Coord3D
+            ? _Occupied(projected.take(marks.length).where((p) => p != mark))
+            : null;
+        for (var row = 0; row + 1 < surface.rows; row++) {
           for (var column = 0; column + 1 < columns; column++) {
             final corner = row * columns + column;
-            if (mark.cellDepth(corner, columns) case final depth?) {
-              items.add(_Item(m, corner, depth));
+            final corners = _cellCorners(corner, columns);
+            final step = others != null && others.meets(mark, corners)
+                ? mark.stepToCut(corners)
+                : 1;
+            if (step == 1) {
+              addCell(m, corner, columns);
+              continue;
+            }
+            projected.add(
+              _Projected.of(
+                _cutCell(surface, corners, step),
+                coord,
+                plotArea,
+                meshStep: step,
+              ),
+            );
+            for (var y = 0; y < step; y++) {
+              for (var x = 0; x < step; x++) {
+                addCell(
+                  projected.length - 1,
+                  y * (step + 1) + x,
+                  step + 1,
+                );
+              }
             }
           }
         }
@@ -77,16 +108,21 @@ void paint3DMarks(
     items.sort((a, b) => b.depth.compareTo(a.depth));
   }
 
-  // Consecutive items of the same mark are drawn in one call.
+  // Consecutive items of the same mark are drawn in one call, and so are
+  // consecutive cells, whatever their surface.
+  final triangles = _Triangles(canvas);
   var start = 0;
   while (start < items.length) {
     var end = start + 1;
     while (end < items.length && items[end].mark == items[start].mark) {
       end++;
     }
-    projected[items[start].mark].paint(canvas, items, start, end);
+    final mark = projected[items[start].mark];
+    if (mark.mark is! SurfaceMark) triangles.draw();
+    mark.paint(canvas, triangles, items, start, end);
     start = end;
   }
+  triangles.draw();
 }
 
 /// The shadows of [mark] on the three walls behind the data, when it casts
@@ -208,55 +244,47 @@ const _maxPiecesPerSegment = 256;
 /// cross it.
 const _cellLength = 8.0;
 
-/// Cutting the cells of a surface goes no further: zoomed in, the cells may
-/// look larger than [_cellLength].
-const _maxCells = 40000;
+/// A cell is cut no further along each side: zoomed in, its pieces may look
+/// larger than [_cellLength].
+const _maxStep = 32;
 
-/// [surface] with each of its cells cut into [step] × [step] smaller ones,
-/// their heights and colors blending between its corners.
-SurfaceMark _refine(SurfaceMark surface, int step) {
-  final (columns, rows) = (surface.columns, surface.rows);
-  final refinedColumns = (columns - 1) * step + 1;
-  final refinedRows = (rows - 1) * step + 1;
-  final values = Float64List(refinedColumns * refinedRows);
-  final xs = surface.xs == null ? null : Float64List(values.length);
-  final ys = surface.ys == null ? null : Float64List(values.length);
-  final colors = List.filled(refinedColumns * refinedRows, surface.colors[0]);
-  for (var row = 0; row < refinedRows; row++) {
-    final baseRow = math.min(row ~/ step, rows - 2);
-    final rowFraction = (row - baseRow * step) / step;
-    for (var column = 0; column < refinedColumns; column++) {
-      final baseColumn = math.min(column ~/ step, columns - 2);
-      final columnFraction = (column - baseColumn * step) / step;
-      final corner = baseRow * columns + baseColumn;
-      final (a, b, c, d) =
-          (corner, corner + 1, corner + columns, corner + columns + 1);
-      final i = row * refinedColumns + column;
-      double blend(Float64List of) {
-        final bottom = of[a] + (of[b] - of[a]) * columnFraction;
-        final top = of[c] + (of[d] - of[c]) * columnFraction;
-        return bottom + (top - bottom) * rowFraction;
-      }
-
-      values[i] = blend(surface.values);
-      xs?[i] = blend(surface.xs!);
-      ys?[i] = blend(surface.ys!);
-      colors[i] = Color.lerp(
-        Color.lerp(surface.colors[a], surface.colors[b], columnFraction),
-        Color.lerp(surface.colors[c], surface.colors[d], columnFraction),
-        rowFraction,
-      )!;
-    }
+/// The cell of [surface] with [corners], cut into [step] × [step] smaller
+/// ones, their heights and colors blending between its corners.
+SurfaceMark _cutCell(SurfaceMark surface, List<int> corners, int step) {
+  // In the order of a grid: the corners go around the cell.
+  final (a, b, c, d) = (corners[0], corners[1], corners[3], corners[2]);
+  final side = step + 1;
+  Float64List blend(double Function(int index) of) {
+    final (atA, atB, atC, atD) = (of(a), of(b), of(c), of(d));
+    return Float64List.fromList([
+      for (var row = 0; row < side; row++)
+        for (var column = 0; column < side; column++)
+          _between(
+            _between(atA, atB, column / step),
+            _between(atC, atD, column / step),
+            row / step,
+          ),
+    ]);
   }
+
+  final colors = surface.colors;
   return SurfaceMark(
     key: surface.key,
-    values: values,
-    columns: refinedColumns,
+    values: blend((i) => surface.values[i]),
+    columns: side,
     x: surface.x,
     y: surface.y,
-    xs: xs,
-    ys: ys,
-    colors: colors,
+    xs: blend(surface.xAt),
+    ys: blend(surface.yAt),
+    colors: [
+      for (var row = 0; row < side; row++)
+        for (var column = 0; column < side; column++)
+          Color.lerp(
+            Color.lerp(colors[a], colors[b], column / step),
+            Color.lerp(colors[c], colors[d], column / step),
+            row / step,
+          )!,
+    ],
     meshColor: surface.meshColor,
     meshWidth: surface.meshWidth,
     levels: surface.levels,
@@ -265,6 +293,9 @@ SurfaceMark _refine(SurfaceMark surface, int step) {
     opacity: surface.opacity,
   );
 }
+
+double _between(double start, double end, double fraction) =>
+    start + (end - start) * fraction;
 
 /// An item of a mark, drawn at [depth]: a point, the segment from point
 /// [index] to the next one, or the cell of a surface whose bottom left
@@ -275,6 +306,66 @@ final class _Item {
   final int mark;
   final int index;
   final double depth;
+}
+
+/// Where some marks are on screen, by squares of [_side] pixels.
+final class _Occupied {
+  _Occupied(Iterable<_Projected> marks) {
+    for (final projected in marks) {
+      final margin = switch (projected.mark) {
+        Points3DMark(:final radius) => radius,
+        // The pieces of a line are short: their ends tell where they are.
+        Path3DMark(:final strokeWidth) => strokeWidth / 2 + _pieceLength,
+        SurfaceMark() => _cellLength,
+      };
+      for (var i = 0; i < projected.count; i++) {
+        if (!projected.isFinite(i)) continue;
+        final around = Rect.fromCircle(
+          center: projected.pixelAt(i),
+          radius: margin,
+        );
+        _bounds = _bounds?.expandToInclude(around) ?? around;
+        _eachSquare(around, (square) {
+          _squares.add(square);
+          return false;
+        });
+      }
+      if (projected.mark is SurfaceMark) _everywhere = true;
+    }
+  }
+
+  static const _side = 16.0;
+
+  final _squares = <(int, int)>{};
+
+  /// Around all of them.
+  Rect? _bounds;
+
+  /// Another surface covers more than its points.
+  var _everywhere = false;
+
+  /// Whether one of the marks may be where the cell of [surface] with
+  /// [corners] is.
+  bool meets(_Projected surface, List<int> corners) {
+    if (_everywhere) return true;
+    final cell = surface.boundsOf(corners);
+    final bounds = _bounds;
+    // Zoomed in, a cell reaches far beyond the squares to look at.
+    return bounds != null &&
+        cell.isFinite &&
+        cell.overlaps(bounds) &&
+        _eachSquare(cell.intersect(bounds), _squares.contains);
+  }
+
+  /// Whether [test] is true for one of the squares that [area] touches.
+  static bool _eachSquare(Rect area, bool Function((int, int)) test) {
+    for (var x = (area.left / _side).floor(); x * _side <= area.right; x++) {
+      for (var y = (area.top / _side).floor(); y * _side <= area.bottom; y++) {
+        if (test((x, y))) return true;
+      }
+    }
+    return false;
+  }
 }
 
 /// A mark with the pixel and depth of each of its points.
@@ -306,42 +397,16 @@ final class _Projected {
     return _Projected(mark, pixels, depths, meshStep: meshStep);
   }
 
-  /// [surface] with its cells cut until none looks larger than
-  /// [_cellLength] on screen, or there are [_maxCells].
-  factory _Projected.refined(
-    SurfaceMark surface,
-    Coord3D coord,
-    Rect plotArea,
-  ) {
-    final projected = _Projected.of(surface, coord, plotArea);
-    final columns = surface.columns;
-    final cells = (columns - 1) * (surface.rows - 1);
-    if (cells <= 0) return projected;
-    var largest = 0.0;
-    for (var i = 0; i < projected.count; i++) {
-      if (!projected.isFinite(i)) continue;
-      // Its edges to the next point along the row and along the column.
-      for (final next in [i + 1, i + columns]) {
-        if (next >= projected.count ||
-            (next == i + 1 && next % columns == 0) ||
-            !projected.isFinite(next)) {
-          continue;
-        }
-        final edge = (projected.pixelAt(next) - projected.pixelAt(i)).distance;
-        largest = math.max(largest, edge);
-      }
+  /// How many pieces to cut each side of the cell with [corners] into, for
+  /// none to look larger than [_cellLength].
+  int stepToCut(List<int> corners) {
+    var longest = 0.0;
+    for (var side = 0; side < 4; side++) {
+      final (from, to) = (corners[side], corners[(side + 1) % 4]);
+      if (!isFinite(from) || !isFinite(to)) return 1;
+      longest = math.max(longest, (pixelAt(to) - pixelAt(from)).distance);
     }
-    final step = math.min(
-      (largest / _cellLength).ceil(),
-      math.sqrt(_maxCells / cells).floor(),
-    );
-    if (step <= 1) return projected;
-    return _Projected.of(
-      _refine(surface, step),
-      coord,
-      plotArea,
-      meshStep: step,
-    );
+    return (longest / _cellLength).ceil().clamp(1, _maxStep);
   }
 
   final Mark3D mark;
@@ -368,8 +433,8 @@ final class _Projected {
 
   Offset pixelAt(int index) => Offset(pixels[index * 2], pixels[index * 2 + 1]);
 
-  /// Whether [position] is in the rectangle around [corners].
-  bool surrounds(List<int> corners, Offset position) {
+  /// The rectangle around [corners].
+  Rect boundsOf(List<int> corners) {
     var (left, right) = (double.infinity, double.negativeInfinity);
     var (top, bottom) = (double.infinity, double.negativeInfinity);
     for (final i in corners) {
@@ -379,10 +444,7 @@ final class _Projected {
       top = math.min(top, y);
       bottom = math.max(bottom, y);
     }
-    return position.dx >= left &&
-        position.dx <= right &&
-        position.dy >= top &&
-        position.dy <= bottom;
+    return Rect.fromLTRB(left, top, right, bottom);
   }
 
   /// The average depth of the cell whose bottom left corner is [corner], or
@@ -401,7 +463,14 @@ final class _Projected {
     return depth / 4;
   }
 
-  void paint(Canvas canvas, List<_Item> items, int start, int end) {
+  /// The cells of a surface go into [triangles], for the caller to draw.
+  void paint(
+    Canvas canvas,
+    _Triangles triangles,
+    List<_Item> items,
+    int start,
+    int end,
+  ) {
     final opacity = mark.opacity.clamp(0.0, 1.0);
     if (opacity == 0) return;
     switch (mark) {
@@ -410,7 +479,7 @@ final class _Projected {
       case final Path3DMark path:
         _paintSegments(canvas, path, items, start, end, opacity);
       case final SurfaceMark surface:
-        _paintCells(canvas, surface, items, start, end, opacity);
+        _addCells(triangles, surface, items, start, end, opacity);
     }
   }
 
@@ -480,8 +549,8 @@ final class _Projected {
   ///
   /// The lines of its levels and of its mesh come after each cell, before the
   /// next one: a cell in front hides those of the cells behind.
-  void _paintCells(
-    Canvas canvas,
+  void _addCells(
+    _Triangles triangles,
     SurfaceMark mark,
     List<_Item> items,
     int start,
@@ -494,7 +563,6 @@ final class _Projected {
       _ => null,
     };
     final levelColor = _faded(mark.levelColor, opacity).toARGB32();
-    final triangles = _Triangles(canvas);
     for (var k = start; k < end; k++) {
       final corner = items[k].index;
       final corners = _cellCorners(corner, columns);
@@ -539,7 +607,6 @@ final class _Projected {
         );
       }
     }
-    triangles.draw();
   }
 
   /// The colors of the points of a surface.
@@ -876,7 +943,13 @@ ChartHit? hitTest3DMarks(
               continue;
             }
             final corners = _cellCorners(corner, columns);
-            if (!projected.surrounds(corners, position)) continue;
+            final bounds = projected.boundsOf(corners);
+            if (position.dx < bounds.left ||
+                position.dx > bounds.right ||
+                position.dy < bounds.top ||
+                position.dy > bounds.bottom) {
+              continue;
+            }
             final path = Path()
               ..addPolygon(
                   [for (final i in corners) projected.pixelAt(i)], true);

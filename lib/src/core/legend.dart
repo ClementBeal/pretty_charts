@@ -35,7 +35,7 @@ class ChartLegend extends StatelessWidget {
                     painter: _SymbolPainter(entry.symbol, entry.color),
                   ),
                   const SizedBox(width: 6),
-                  Text(entry.label),
+                  Flexible(child: Text(entry.label)),
                 ],
               ),
         ],

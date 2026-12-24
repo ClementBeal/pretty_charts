@@ -22,10 +22,12 @@ them, and animates every change:
   `SurfaceLayer` (over a rectangle or any other shape), `Scatter3DLayer` and
   `Line3DLayer`
 - dashboards: `GaugeLayer`, `FunnelLayer`, `CalendarHeatmapLayer`
-- axes, grids, a `ChartLegend`, a `ColorBar` and color scales
+- axes, grids, a `ChartLegend` whose long labels wrap, a `ColorBar` and color scales
 - zoom and pan, or pan only with `zoomable: false`, tooltips, taps on the
   data, `onHovered`
 - `plotAspectRatio`, a plot area of fixed proportions
+- `ChartTheme.fontFamily`, the font of the texts, and a `theme` for the
+  `ColorBar`
 
 ## 0.0.1-dev.1
 

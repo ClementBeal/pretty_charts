@@ -1,6 +1,6 @@
 name: pretty_charts
 description: "A Flutter library to draw pretty charts like Matplotlib or Plotly"
-version: 0.0.1-dev.1
+version: 1.0.0
 homepage: https://github.com/ClementBeal/pretty_charts
 repository: https://github.com/ClementBeal/pretty_charts
 issue_tracker: https://github.com/ClementBeal/pretty_charts/issues
@@ -14,7 +14,7 @@ topics:
 
 environment:
   sdk: ">=3.3.3 <4.0.0"
-  flutter: ">=1.17.0"
+  flutter: ">=3.29.0"
 
 dependencies:
   flutter:

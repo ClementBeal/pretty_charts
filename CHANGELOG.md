@@ -1,4 +1,4 @@
-## Unreleased
+## 1.0.0
 
 A new API replaces the one of the first release, whose widgets
 (`LinePlot`, `PiePlot`, `TreeMapChart`…) are removed.

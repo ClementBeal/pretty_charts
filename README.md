@@ -1,6 +1,3 @@
-> [!IMPORTANT]
-> It's still in progress, and the API might change.
-
 # Pretty Charts
 
 Pretty Charts is a chart library that aims to provide to the Flutter community charts like Matplotlib or Plotly.
